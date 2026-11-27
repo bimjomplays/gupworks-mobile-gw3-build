@@ -164,7 +164,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.gupworks3.phone.watchkitapp.complication
+        PRODUCT_BUNDLE_IDENTIFIER: app.gupworks3.phone.watchkitapp.widget
         PRODUCT_NAME: GupWorksWatchWidget
         CODE_SIGN_ENTITLEMENTS: GupWorksWatchWidget.entitlements
         TARGETED_DEVICE_FAMILY: "4"
