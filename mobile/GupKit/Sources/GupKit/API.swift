@@ -121,6 +121,7 @@ struct OutgoingBody: Codable, Equatable {
     var files: [String]
     /// the main chat's own card answered: which of its questions (the PC takes it off the bar with /ask/answer)
     var ask: AskPick? = nil
+    var expectedPick: PickBody? = nil
 }
 
 /// A main chat's question answered from its card in the chat: the bar's id ("q3") and the answer picked.

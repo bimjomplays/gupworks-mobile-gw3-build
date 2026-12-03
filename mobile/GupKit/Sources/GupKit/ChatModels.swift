@@ -10,6 +10,7 @@ struct ChatHeader: Codable, Equatable {
     var model: String
     var modelId: String?
     var provider: String?
+    var canPickGoogle: Bool?
     var effort: String
     var bypass: Bool
     var usage: [Meter]

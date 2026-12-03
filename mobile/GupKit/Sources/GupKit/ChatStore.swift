@@ -37,6 +37,12 @@ struct Outgoing: Identifiable, Equatable {
     var listed: QueueItem?
     /// the ask card's question it answers
     var ask: AskPick?
+    var expectedPick: PickBody?
+
+    var body: OutgoingBody {
+        OutgoingBody(clientId: clientId, text: text, files: attachments.compactMap(\.uploaded),
+                     ask: ask, expectedPick: expectedPick)
+    }
 
     var id: String { clientId }
 }
@@ -90,6 +96,9 @@ final class ChatStore {
     private(set) var defaultPick: PickBody?
     /// a new chat's model and effort, picked before its first message
     private(set) var newPick: PickBody?
+    /// A cache timestamp from before a provider change cannot describe the new provider's cache.
+    private var invalidatedCacheAt: Double?
+    private var selecting: PickBody?
     /// a temporary chat: made with `temporary`, deleted for good when you leave it (5b)
     var temporary = false
     /// the chat was made by its first message (the shell keeps its id, to show it in the menu or delete it)
@@ -161,7 +170,7 @@ final class ChatStore {
                     async let h = api.chat(p, id)
                     async let page = api.turns(p, id)
                     let (hh, pp) = try await (h, page)
-                    header = hh
+                    acceptHeader(hh)
                     upsert(pp.turns)
                     more = pp.more
                     loaded = true
@@ -201,7 +210,7 @@ final class ChatStore {
         let dec = JSONDecoder()
         switch e.name {
         case "header":
-            if let h = try? dec.decode(ChatHeader.self, from: data) { header = h }
+            if let h = try? dec.decode(ChatHeader.self, from: data) { acceptHeader(h) }
         case "status":
             if let s = try? dec.decode(ChatStatus.self, from: data) { status = s }
         case "turn":
@@ -288,6 +297,8 @@ final class ChatStore {
         guard !words.isEmpty || !attachments.isEmpty else { return }
         var m = Outgoing(clientId: UUID().uuidString.lowercased(), text: words, attachments: attachments)
         m.ask = ask
+        // Bind the request before uploads, network delays or an SSE header can change the displayed provider.
+        m.expectedPick = isNew ? newPick : selecting ?? header?.modelId.map { PickBody(model: $0, effort: header?.effort) }
         outbox.append(m)
         liveTick += 1
         await deliver(m.clientId)
@@ -304,6 +315,10 @@ final class ChatStore {
     }
 
     private func deliver(_ clientId: String) async {
+        if let m = outbox.first(where: { $0.clientId == clientId }), !m.attachments.isEmpty,
+           m.expectedPick?.model.hasPrefix("gemini-") == true {
+            return fail(clientId, "Google chats accept text only. Remove attachments to send.")
+        }
         if demo { return demoDeliver(clientId) }
         guard let p = pairing else { return fail(clientId, APIError.notPaired.message) }
         do {
@@ -313,9 +328,9 @@ final class ChatStore {
                 m.attachments[i].uploaded = up.path
                 update(clientId) { $0.attachments[i].uploaded = up.path }
             }
-            let body = OutgoingBody(clientId: clientId, text: m.text, files: m.attachments.compactMap(\.uploaded), ask: m.ask)
+            let body = m.body
             if isNew {
-                let pick = newPick
+                let pick = m.expectedPick
                 let made = try await api.newChat(p, NewChatBody(clientId: clientId, text: body.text, files: body.files,
                                                                model: pick?.model, effort: pick?.effort,
                                                                temporary: temporary ? true : nil))
@@ -353,6 +368,10 @@ final class ChatStore {
     /// "Send now" on a queued message: it goes into the running turn at Claude's next step. The label goes at once
     /// (the message shows as sent); if the PC refuses, it's queued again with the reason in `actionError`.
     func sendNow(_ clientId: String) async {
+        if (selecting?.model ?? header?.modelId)?.hasPrefix("gemini-") == true {
+            actionError = "Send now is not available in Google chats."
+            return
+        }
         markState(clientId, "sent")
         guard !demo else { return }
         guard let p = pairing else { return markState(clientId, "queued") }
@@ -462,14 +481,42 @@ final class ChatStore {
         defaultPick = m.default
     }
 
+    var pickableModels: [ModelInfo] {
+        let ordinary = isNew || (header?.role == "chat" && header?.project == nil && header?.canPickGoogle != false)
+        return ordinary ? models : models.filter { $0.provider.lowercased() != "google" }
+    }
+
     /// The model the next turn runs on: the chat's, or a new chat's pick (else the PC's default).
     var currentModel: ModelInfo? {
         if isNew {
             let want = newPick?.model ?? defaultPick?.model
-            return models.first { $0.id == want } ?? models.first
+            guard let want else { return models.first }
+            return models.first { $0.id == want }
         }
         guard let h = header else { return nil }
         return models.first { $0.id == h.modelId } ?? models.first { $0.label == h.model }
+    }
+
+    private func acceptHeader(_ h: ChatHeader) {
+        if let before = header, let old = before.provider, let new = h.provider,
+           old.caseInsensitiveCompare(new) != .orderedSame, before.cache?.at == h.cache?.at {
+            invalidatedCacheAt = before.cache?.at
+        } else if header == nil, h.pending == true {
+            // With no earlier header, the cache's provider cannot be established during a pending handoff.
+            invalidatedCacheAt = h.cache?.at
+        }
+        header = h
+    }
+
+    /// The cache warning applies only to a known native-provider cache.
+    var modelCacheWarning: String? {
+        guard let h = header, !isNew, currentModel?.provider.lowercased() == "claude",
+              h.provider == nil || h.provider?.lowercased() == "claude",
+              let c = h.cache, let at = c.at, at != invalidatedCacheAt,
+              Format.cacheLeft(c, now: Date()) != nil else { return nil }
+        let tokens = h.usage.first { $0.label == "ctx" }?.tokens
+        let what = tokens.map { "\(Format.tokens($0)) tokens" } ?? "the whole chat"
+        return "Switching restarts the prompt cache: your next message re-sends \(what) at full cost."
     }
 
     /// the effort the next turn runs at
@@ -484,12 +531,25 @@ final class ChatStore {
 
     /// The model and effort for the next turn, as the desktop's picker sets them.
     func pick(model: ModelInfo, effort: String?) async {
+        if model.provider.lowercased() == "google" && !isNew && !pickableModels.contains(where: { $0.id == model.id }) {
+            actionError = "Google models are available only in ordinary Full chats."
+            return
+        }
         let effort = effort.flatMap { model.efforts.contains($0) ? $0 : nil } ?? Self.defaultEffort(model.efforts)
         if isNew {  // kept on the phone; the first message makes the chat on it
             newPick = PickBody(model: model.id, effort: effort)
             return
         }
+        // One host acknowledgement at a time. An arriving old SSE header is not the intent of a send from this picker.
+        guard selecting == nil else { return }
+        selecting = PickBody(model: model.id, effort: effort)
+        defer { selecting = nil }
         let before = header
+        let previousInvalidatedCacheAt = invalidatedCacheAt
+        if let prior = currentModel?.provider ?? header?.provider,
+           prior.caseInsensitiveCompare(model.provider) != .orderedSame {
+            invalidatedCacheAt = header?.cache?.at
+        }
         header?.model = model.label
         header?.modelId = model.id
         header?.provider = model.provider
@@ -502,9 +562,11 @@ final class ChatStore {
             header?.effort = r.effort
         } catch let e as APIError {
             header = before
+            invalidatedCacheAt = previousInvalidatedCacheAt
             actionError = e.message
         } catch {
             header = before
+            invalidatedCacheAt = previousInvalidatedCacheAt
             actionError = APIError.from(error).message
         }
     }

@@ -112,7 +112,7 @@ struct ChatDetailsSheet: View {
                     ForEach(efforts, id: \.self) { Text($0).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .disabled(current == nil)
+                .disabled(!store.pickableModels.contains { $0.id == h.modelId || $0.label == h.model })
                 .accessibilityIdentifier("effort")
             }
         }
@@ -182,14 +182,14 @@ private struct ModelPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let providers = store.models.reduce(into: [String]()) { if !$0.contains($1.provider) { $0.append($1.provider) } }
+        let providers = store.pickableModels.reduce(into: [String]()) { if !$0.contains($1.provider) { $0.append($1.provider) } }
         List {
-            if store.models.isEmpty {
+            if store.pickableModels.isEmpty {
                 ProgressView().frame(maxWidth: .infinity)
             }
             ForEach(providers, id: \.self) { p in
                 Section(p) {
-                    ForEach(store.models.filter { $0.provider == p }) { m in
+                    ForEach(store.pickableModels.filter { $0.provider == p }) { m in
                         Button {
                             Task { await store.pick(model: m, effort: store.header?.effort) }
                             dismiss()

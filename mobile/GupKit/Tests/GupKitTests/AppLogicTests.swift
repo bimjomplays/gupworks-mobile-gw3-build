@@ -203,6 +203,52 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(card.state, "running")
     }
 
+    func testCacheWarningTracksProviderHandoffsAndKeepsNativeSwitches() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        await s.loadModels()
+        let native = try XCTUnwrap(s.models.first { $0.id == "claude-sonnet-5-5" })
+        let google = try XCTUnwrap(s.models.first { $0.provider == "Google" })
+        XCTAssertEqual(s.modelCacheWarning, "Switching restarts the prompt cache: your next message re-sends 68K tokens at full cost.")
+        await s.pick(model: native, effort: "high")
+        XCTAssertNotNil(s.modelCacheWarning, "native-to-native switching keeps the existing warning")
+        await s.pick(model: google, effort: "high")
+        XCTAssertNil(s.modelCacheWarning, "Google uses a different provider, not the native cache")
+        await s.pick(model: native, effort: "high")
+        XCTAssertNil(s.modelCacheWarning, "a stale cache must not return on a Google-to-native handoff")
+    }
+
+    func testStreamProviderChangeDoesNotReuseOldCacheWarning() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        await s.loadModels()
+        var h = try XCTUnwrap(s.header)
+        h.model = "Gemini 4 Neon"
+        h.modelId = try XCTUnwrap(s.models.first { $0.provider == "Google" }).id
+        h.provider = "Google"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNil(s.modelCacheWarning)
+        h.model = "Opus 5.5"
+        h.modelId = "claude-opus-5-5"
+        h.provider = "Claude"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNil(s.modelCacheWarning, "an unchanged cache timestamp predates the provider handoff")
+        h.cache?.at = Date().timeIntervalSince1970 * 1000
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNotNil(s.modelCacheWarning, "a new native cache can be reported normally")
+    }
+
+    func testPendingInitialHeaderDoesNotAssumeCacheProvider() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.loadModels()
+        let f: ChatFixture = try XCTUnwrap(Demo.load(gallery, in: "fixtures/chats"))
+        var h = f.header
+        h.cache?.at = Date().timeIntervalSince1970 * 1000
+        h.pending = true
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNil(s.modelCacheWarning)
+    }
+
     func testStreamEventsMergeTurns() async throws {
         let s = ChatStore(id: gallery, pairing: nil, demo: true)
         await s.run()
@@ -252,6 +298,53 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertTrue(s.working)
         s.handle(SSEEvent(name: "status", data: "{\"state\":\"idle\",\"ts\":2,\"live\":true,\"running\":true}"))
         XCTAssertFalse(s.working)
+    }
+
+    func testProjectOwnedPickerCanLeaveGoogleButDoesNotOfferIt() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        await s.loadModels()
+        let google = try XCTUnwrap(s.models.first { $0.provider == "Google" })
+        var h = try XCTUnwrap(s.header)
+        h.role = "chat" // A project setup chat can still report the plain chat role.
+        h.canPickGoogle = false
+        h.modelId = google.id
+        h.provider = google.provider
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertEqual(s.currentModel?.id, google.id)
+        XCTAssertFalse(s.pickableModels.contains(google))
+        let native = try XCTUnwrap(s.pickableModels.first { $0.provider != "Google" })
+        await s.pick(model: native, effort: "high")
+        XCTAssertEqual(s.currentModel?.id, native.id)
+    }
+
+    func testGoogleAttachmentRefusalKeepsDraftWithoutSending() async throws {
+        let s = ChatStore(id: "", pairing: nil, demo: true)
+        await s.loadModels()
+        try await s.pick(model: XCTUnwrap(s.models.first { $0.provider == "Google" }), effort: "high")
+        let attachment = Attachment(name: "notes.txt", type: "text/plain", data: Data("sample".utf8))
+        await s.send(text: "draft", attachments: [attachment])
+        XCTAssertTrue(s.isNew)
+        XCTAssertNotNil(s.outbox.first?.failed)
+        XCTAssertEqual(s.outbox.first?.attachments, [attachment])
+        XCTAssertEqual(s.outbox.first?.text, "draft")
+    }
+
+    func testRetryKeepsTheModelAndEffortTheMessageWasSentFor() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: false)
+        let f: ChatFixture = try XCTUnwrap(Demo.load(gallery, in: "fixtures/chats"))
+        var h = f.header
+        h.modelId = "gemini-discovered"
+        h.effort = "high"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        await s.send(text: "Only for Google", attachments: [])
+        let id = try XCTUnwrap(s.outbox.first?.clientId)
+        h.modelId = "claude-opus-5-5"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        await s.retry(id)
+        XCTAssertEqual(s.outbox.first?.body.expectedPick, PickBody(model: "gemini-discovered", effort: "high"))
+        await s.send(text: "New message for Opus", attachments: [])
+        XCTAssertEqual(s.outbox.last?.body.expectedPick?.model, "claude-opus-5-5")
     }
 
     func testAFailedSendStaysWithRetry() async {
@@ -889,6 +982,15 @@ final class MenuAndBoxTests: XCTestCase {
         XCTAssertFalse(found.chats.isEmpty)
         let models: ModelsReply = try XCTUnwrap(Demo.load("models"))
         XCTAssertEqual(models.default?.model, "claude-opus-5-5")
+    }
+
+    func testMissingSelectedModelDoesNotShowAnotherModel() async throws {
+        let s = ChatStore(id: "", pairing: nil, demo: true)
+        await s.loadModels()
+        let neon = ModelInfo(id: "gemini-missing", label: "Neon", provider: "Google", note: "", efforts: ["high"])
+        await s.pick(model: neon, effort: "high")
+        XCTAssertNil(s.currentModel)
+        XCTAssertEqual(s.currentEffort, "high")
     }
 
     func testNewChatStartsOnTheDefaultThenThePick() async throws {
