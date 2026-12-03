@@ -29,7 +29,7 @@ struct ModelEffortSheet: View {
                         Task { await store.pick(model: m, effort: e) }
                     }
                 }
-                if let note {
+                if let note = store.modelCacheWarning {
                     Text(note)
                         .font(.system(size: 13))
                         .foregroundStyle(Self.grey)
@@ -140,16 +140,6 @@ struct ModelEffortSheet: View {
             }
         }
         .background(Self.group, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    /// Switching restarts the prompt cache: only said in a chat whose cache is still warm, as the desktop does.
-    private var note: String? {
-        guard let h = store.header, !store.isNew, let c = h.cache, Format.cacheLeft(c, now: Date()) != nil else {
-            return nil
-        }
-        let tokens = h.usage.first { $0.label == "ctx" }?.tokens
-        let what = tokens.map { "\(Format.tokens($0)) tokens" } ?? "the whole chat"
-        return "Switching restarts the prompt cache: your next message re-sends \(what) at full cost."
     }
 
     static func providerName(_ p: String) -> String {

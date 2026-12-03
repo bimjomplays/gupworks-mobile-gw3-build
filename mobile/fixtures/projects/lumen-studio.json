@@ -1687,6 +1687,16 @@
     ]
    },
    {
+    "id": "gemini-4-neon",
+    "label": "Gemini 4 Neon",
+    "provider": "Google",
+    "note": "",
+    "efforts": [
+     "low",
+     "high"
+    ]
+   },
+   {
     "id": "gpt-6.2-sol",
     "label": "GPT 6.2 Sol",
     "provider": "OpenAI",
