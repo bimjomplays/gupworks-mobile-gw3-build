@@ -891,6 +891,15 @@ final class MenuAndBoxTests: XCTestCase {
         XCTAssertEqual(models.default?.model, "claude-opus-5-5")
     }
 
+    func testMissingSelectedModelDoesNotShowAnotherModel() async throws {
+        let s = ChatStore(id: "", pairing: nil, demo: true)
+        await s.loadModels()
+        let neon = ModelInfo(id: "gemini-missing", label: "Neon", provider: "Google", note: "", efforts: ["high"])
+        await s.pick(model: neon, effort: "high")
+        XCTAssertNil(s.currentModel)
+        XCTAssertEqual(s.currentEffort, "high")
+    }
+
     func testNewChatStartsOnTheDefaultThenThePick() async throws {
         let s = ChatStore(id: "", pairing: nil, demo: true)
         await s.loadModels()

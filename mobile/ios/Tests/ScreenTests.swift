@@ -186,6 +186,18 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(value.contains("Sonnet 5.5") && value.contains("low"), value)
     }
 
+    func testGoogleModelAndEffort() {
+        let app = openChat(gallery, waitFor: "All five pages pass")
+        app.buttons["gauge"].tap()
+        let neon = app.buttons["model-gemini-4-neon"]
+        for _ in 0..<5 where !neon.isHittable { app.swipeUp() }
+        XCTAssertTrue(neon.waitForExistence(timeout: 5))
+        neon.tap()
+        XCTAssertTrue(neon.isSelected)
+        XCTAssertTrue(app.buttons["effort-high"].waitForExistence(timeout: 5))
+        shot("google-model-effort")
+    }
+
     func test5gUsage() {
         let app = openChat(gallery, waitFor: "All five pages pass")
         app.buttons["usage"].tap()

@@ -466,7 +466,8 @@ final class ChatStore {
     var currentModel: ModelInfo? {
         if isNew {
             let want = newPick?.model ?? defaultPick?.model
-            return models.first { $0.id == want } ?? models.first
+            guard let want else { return models.first }
+            return models.first { $0.id == want }
         }
         guard let h = header else { return nil }
         return models.first { $0.id == h.modelId } ?? models.first { $0.label == h.model }
