@@ -16,20 +16,20 @@ struct ModelEffortSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                if store.models.isEmpty {
+                if store.pickableModels.isEmpty {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                 }
                 ForEach(providers, id: \.self) { p in
                     label(Self.providerName(p))
                     group(p)
                 }
-                if let m = store.currentModel, !m.efforts.isEmpty {
+                if let m = store.currentModel, store.pickableModels.contains(where: { $0.id == m.id }), !m.efforts.isEmpty {
                     label("Effort")
                     EffortPicker(efforts: m.efforts, current: store.currentEffort) { e in
                         Task { await store.pick(model: m, effort: e) }
                     }
                 }
-                if let note {
+                if let note = store.modelCacheWarning {
                     Text(note)
                         .font(.system(size: 13))
                         .foregroundStyle(Self.grey)
@@ -78,7 +78,7 @@ struct ModelEffortSheet: View {
     }
 
     private var providers: [String] {
-        store.models.reduce(into: [String]()) { if !$0.contains($1.provider) { $0.append($1.provider) } }
+        store.pickableModels.reduce(into: [String]()) { if !$0.contains($1.provider) { $0.append($1.provider) } }
     }
 
     private func label(_ text: String) -> some View {
@@ -92,7 +92,7 @@ struct ModelEffortSheet: View {
 
     /// one provider's models; OpenAI's past the first two fold under "N more"
     private func group(_ p: String) -> some View {
-        let all = store.models.filter { $0.provider == p }
+        let all = store.pickableModels.filter { $0.provider == p }
         let current = store.currentModel?.id
         let folds = p == "OpenAI" && all.count > 3 && !moreOpen.contains(p) && !all.dropFirst(2).contains { $0.id == current }
         let shown = folds ? Array(all.prefix(2)) : all
@@ -140,16 +140,6 @@ struct ModelEffortSheet: View {
             }
         }
         .background(Self.group, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    /// Switching restarts the prompt cache: only said in a chat whose cache is still warm, as the desktop does.
-    private var note: String? {
-        guard let h = store.header, !store.isNew, let c = h.cache, Format.cacheLeft(c, now: Date()) != nil else {
-            return nil
-        }
-        let tokens = h.usage.first { $0.label == "ctx" }?.tokens
-        let what = tokens.map { "\(Format.tokens($0)) tokens" } ?? "the whole chat"
-        return "Switching restarts the prompt cache: your next message re-sends \(what) at full cost."
     }
 
     static func providerName(_ p: String) -> String {
