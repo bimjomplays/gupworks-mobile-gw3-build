@@ -203,6 +203,52 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(card.state, "running")
     }
 
+    func testCacheWarningTracksProviderHandoffsAndKeepsNativeSwitches() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        await s.loadModels()
+        let native = try XCTUnwrap(s.models.first { $0.id == "claude-sonnet-5-5" })
+        let google = try XCTUnwrap(s.models.first { $0.provider == "Google" })
+        XCTAssertEqual(s.modelCacheWarning, "Switching restarts the prompt cache: your next message re-sends 68K tokens at full cost.")
+        await s.pick(model: native, effort: "high")
+        XCTAssertNotNil(s.modelCacheWarning, "native-to-native switching keeps the existing warning")
+        await s.pick(model: google, effort: "high")
+        XCTAssertNil(s.modelCacheWarning, "Google uses a different provider, not the native cache")
+        await s.pick(model: native, effort: "high")
+        XCTAssertNil(s.modelCacheWarning, "a stale cache must not return on a Google-to-native handoff")
+    }
+
+    func testStreamProviderChangeDoesNotReuseOldCacheWarning() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        await s.loadModels()
+        var h = try XCTUnwrap(s.header)
+        h.model = "Gemini 4 Neon"
+        h.modelId = try XCTUnwrap(s.models.first { $0.provider == "Google" }).id
+        h.provider = "Google"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNil(s.modelCacheWarning)
+        h.model = "Opus 5.5"
+        h.modelId = "claude-opus-5-5"
+        h.provider = "Claude"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNil(s.modelCacheWarning, "an unchanged cache timestamp predates the provider handoff")
+        h.cache?.at = Date().timeIntervalSince1970 * 1000
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNotNil(s.modelCacheWarning, "a new native cache can be reported normally")
+    }
+
+    func testPendingInitialHeaderDoesNotAssumeCacheProvider() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.loadModels()
+        let f: ChatFixture = try XCTUnwrap(Demo.load(gallery, in: "fixtures/chats"))
+        var h = f.header
+        h.cache?.at = Date().timeIntervalSince1970 * 1000
+        h.pending = true
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertNil(s.modelCacheWarning)
+    }
+
     func testStreamEventsMergeTurns() async throws {
         let s = ChatStore(id: gallery, pairing: nil, demo: true)
         await s.run()
@@ -252,6 +298,149 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertTrue(s.working)
         s.handle(SSEEvent(name: "status", data: "{\"state\":\"idle\",\"ts\":2,\"live\":true,\"running\":true}"))
         XCTAssertFalse(s.working)
+    }
+
+    func testProjectOwnedPickerCanLeaveGoogleButDoesNotOfferIt() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        await s.loadModels()
+        let google = try XCTUnwrap(s.models.first { $0.provider == "Google" })
+        var h = try XCTUnwrap(s.header)
+        h.role = "chat" // A project setup chat can still report the plain chat role.
+        h.canPickGoogle = false
+        h.modelId = google.id
+        h.provider = google.provider
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        XCTAssertEqual(s.currentModel?.id, google.id)
+        XCTAssertFalse(s.pickableModels.contains(google))
+        let native = try XCTUnwrap(s.pickableModels.first { $0.provider != "Google" })
+        await s.pick(model: native, effort: "high")
+        XCTAssertEqual(s.currentModel?.id, native.id)
+    }
+
+    func testGoogleAttachmentRefusalKeepsDraftWithoutSending() async throws {
+        let s = ChatStore(id: "", pairing: nil, demo: true)
+        await s.loadModels()
+        try await s.pick(model: XCTUnwrap(s.models.first { $0.provider == "Google" }), effort: "high")
+        let attachment = Attachment(name: "notes.txt", type: "text/plain", data: Data("sample".utf8))
+        await s.send(text: "draft", attachments: [attachment])
+        XCTAssertTrue(s.isNew)
+        XCTAssertNotNil(s.outbox.first?.failed)
+        XCTAssertEqual(s.outbox.first?.attachments, [attachment])
+        XCTAssertEqual(s.outbox.first?.text, "draft")
+    }
+
+    func testProjectGoogleTextBindsTheDisplayedLeadAndKeepsItOnRetry() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: false)
+        let f: ChatFixture = try XCTUnwrap(Demo.load(gallery, in: "fixtures/chats"))
+        var h = f.header
+        h.role = "main"
+        h.project = .init(id: "invented", name: "Invented", icon: nil, color: nil, mainChatId: gallery)
+        h.modelId = "gemini-4-hydrogen"
+        h.mode = "manual"
+        h.effort = "low"
+        h.canPickGoogle = false
+        func deliverHeader(_ token: String?) throws {
+            var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(h)) as? [String: Any])
+            if let token { payload["projectText"] = ["projectId": "invented", "token": token] }
+            s.handle(SSEEvent(name: "header", data: String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)))
+        }
+        try deliverHeader("first")
+        await s.send(text: "Keep these words", attachments: [])
+        let sent = try XCTUnwrap(s.outbox.first)
+        try deliverHeader("new-host")
+        await s.retry(sent.clientId)
+        let kept = try XCTUnwrap(s.outbox.first)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(kept.body)) as? [String: Any])
+        XCTAssertEqual(wire["projectText"] as? [String: String], ["projectId": "invented", "token": "first"])
+        XCTAssertEqual(kept.body.expectedPick, PickBody(model: "gemini-4-hydrogen", effort: "low"))
+        XCTAssertEqual(kept.text, "Keep these words")
+        XCTAssertNotNil(kept.failed)
+
+        try deliverHeader(nil)
+        await s.send(text: "Draft while asleep", attachments: [])
+        let asleep = try XCTUnwrap(s.outbox.last)
+        XCTAssertTrue(asleep.failed?.contains("desktop") == true)
+        try deliverHeader("again")
+        h.effort = "high"
+        try deliverHeader("different-effort")
+        await s.retry(asleep.clientId)
+        XCTAssertTrue(s.outbox.last?.failed?.contains("desktop") == true)
+        h.effort = "low"
+        h.mode = "bypass"
+        try deliverHeader("bypass-token")
+        await s.retry(asleep.clientId)
+        XCTAssertTrue(s.outbox.last?.failed?.contains("new draft") == true)
+        h.mode = "manual"
+        try deliverHeader("again")
+        await s.retry(asleep.clientId)
+        let reopened = try XCTUnwrap(s.outbox.last)
+        let reopenedBody = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(reopened.body)) as? [String: Any])
+        XCTAssertEqual(reopenedBody["projectText"] as? [String: String], ["projectId": "invented", "token": "again"])
+        XCTAssertEqual(reopened.text, "Draft while asleep")
+    }
+
+    func testOnlyFreshSendCanBindASleepingProjectLead() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: false)
+        let f: ChatFixture = try XCTUnwrap(Demo.load(gallery, in: "fixtures/chats"))
+        var h = f.header
+        h.role = "main"
+        h.project = .init(id: "invented", name: "Invented", icon: nil, color: nil, mainChatId: gallery)
+        h.modelId = "gemini-4-hydrogen"
+        h.mode = "manual"
+        h.effort = "low"
+        h.running = false
+        h.canPickGoogle = false
+        func header(wakeToken: String? = nil, oldLiveToken: String? = nil) throws {
+            var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(h)) as? [String: Any])
+            if let wakeToken { payload["wakeProjectText"] = ["projectId": "invented", "token": wakeToken] }
+            if let oldLiveToken { payload["projectText"] = ["projectId": "invented", "token": oldLiveToken] }
+            s.handle(SSEEvent(name: "header", data: String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)))
+        }
+        func wire(_ draft: Outgoing) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(draft.body)) as? [String: Any])
+        }
+
+        try header()
+        await s.send(text: "Keep this draft", attachments: [])
+        let unbound = try XCTUnwrap(s.outbox.first)
+        try header(wakeToken: "sleep-1", oldLiveToken: "old")
+        await s.retry(unbound.clientId)
+        let kept = try XCTUnwrap(s.outbox.first)
+        let keptBody = try wire(kept)
+        XCTAssertNil(keptBody["wakeProjectText"])
+        XCTAssertNil(keptBody["projectText"])
+        XCTAssertEqual(kept.text, unbound.text)
+        XCTAssertTrue(kept.failed?.contains("new draft") == true)
+
+        await s.send(text: kept.text, attachments: [])
+        let fresh = try XCTUnwrap(s.outbox.last)
+        XCTAssertNotEqual(fresh.clientId, kept.clientId)
+        XCTAssertEqual(try wire(fresh)["wakeProjectText"] as? [String: String], ["projectId": "invented", "token": "sleep-1"])
+        XCTAssertNil(try wire(fresh)["projectText"])
+        XCTAssertNil(try wire(fresh)["wakeReplayOnly"])
+        try header(wakeToken: "sleep-2")
+        await s.retry(fresh.clientId)
+        let retried = try XCTUnwrap(s.outbox.last)
+        XCTAssertEqual(try wire(retried)["wakeProjectText"] as? [String: String], ["projectId": "invented", "token": "sleep-1"])
+        XCTAssertEqual(try wire(retried)["wakeReplayOnly"] as? Bool, true)
+    }
+
+    func testRetryKeepsTheModelAndEffortTheMessageWasSentFor() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: false)
+        let f: ChatFixture = try XCTUnwrap(Demo.load(gallery, in: "fixtures/chats"))
+        var h = f.header
+        h.modelId = "gemini-discovered"
+        h.effort = "high"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        await s.send(text: "Only for Google", attachments: [])
+        let id = try XCTUnwrap(s.outbox.first?.clientId)
+        h.modelId = "claude-opus-5-5"
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        await s.retry(id)
+        XCTAssertEqual(s.outbox.first?.body.expectedPick, PickBody(model: "gemini-discovered", effort: "high"))
+        await s.send(text: "New message for Opus", attachments: [])
+        XCTAssertEqual(s.outbox.last?.body.expectedPick?.model, "claude-opus-5-5")
     }
 
     func testAFailedSendStaysWithRetry() async {
@@ -889,6 +1078,15 @@ final class MenuAndBoxTests: XCTestCase {
         XCTAssertFalse(found.chats.isEmpty)
         let models: ModelsReply = try XCTUnwrap(Demo.load("models"))
         XCTAssertEqual(models.default?.model, "claude-opus-5-5")
+    }
+
+    func testMissingSelectedModelDoesNotShowAnotherModel() async throws {
+        let s = ChatStore(id: "", pairing: nil, demo: true)
+        await s.loadModels()
+        let neon = ModelInfo(id: "gemini-missing", label: "Neon", provider: "Google", note: "", efforts: ["high"])
+        await s.pick(model: neon, effort: "high")
+        XCTAssertNil(s.currentModel)
+        XCTAssertEqual(s.currentEffort, "high")
     }
 
     func testNewChatStartsOnTheDefaultThenThePick() async throws {

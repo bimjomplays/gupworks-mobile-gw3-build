@@ -456,7 +456,7 @@ struct Composer: View {
             voice.show("Transcribed on this iPhone: \(t.why ?? "your PC couldn't be reached").", seconds: 8)
         }
         let words = VoiceMath.merge(store.draft, said)
-        if send {
+        if send && store.composerCanSend {
             store.draft = ""
             await store.send(text: words, attachments: takeAttachments())
         } else {
@@ -488,7 +488,7 @@ struct Composer: View {
                 .padding(.leading, 4)
         }
         .buttonStyle(.plain)
-        .disabled(!hasContent)
+        .disabled(!hasContent || !store.composerCanSend)
         .accessibilityLabel(store.working ? "Send when Claude is done" : "Send")
         .accessibilityIdentifier("send")
     }
@@ -511,7 +511,7 @@ struct Composer: View {
     }
 
     private func send() {
-        guard hasContent else { return }
+        guard hasContent, store.composerCanSend else { return }
         let words = store.draft, picked = takeAttachments()
         store.draft = ""
         Task { await store.send(text: words, attachments: picked) }
@@ -754,6 +754,7 @@ struct OutgoingBubble: View {
                 HStack {
                     Spacer(minLength: 60)
                     Text(message.text)
+                        .textSelection(.enabled)
                         .font(.system(size: 17))
                         .lineSpacing(2)
                         .foregroundStyle(.white)

@@ -35,6 +35,7 @@
   "running": false,
   "state": "done",
   "pinned": false,
+  "canPickGoogle": false,
   "project": {
    "id": "lumen-studio",
    "name": "Lumen Studio website",
