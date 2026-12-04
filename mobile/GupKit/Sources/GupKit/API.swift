@@ -121,6 +121,14 @@ struct OutgoingBody: Codable, Equatable {
     var files: [String]
     /// the main chat's own card answered: which of its questions (the PC takes it off the bar with /ask/answer)
     var ask: AskPick? = nil
+    var expectedPick: PickBody? = nil
+    var projectText: ProjectTextTarget? = nil
+}
+
+/// Bound by the PC to the exact running Full project lead and its current selection and permission mode.
+struct ProjectTextTarget: Codable, Equatable {
+    var projectId: String
+    var token: String
 }
 
 /// A main chat's question answered from its card in the chat: the bar's id ("q3") and the answer picked.
