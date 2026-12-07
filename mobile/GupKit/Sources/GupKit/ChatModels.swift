@@ -11,6 +11,8 @@ struct ChatHeader: Codable, Equatable {
     var modelId: String?
     var provider: String?
     var canPickGoogle: Bool?
+    var pickRevision: Int?
+    var projectPick: ProjectTextTarget?
     var projectText: ProjectTextTarget?
     var wakeProjectText: ProjectTextTarget?
     var effort: String

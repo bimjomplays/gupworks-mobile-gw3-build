@@ -123,6 +123,8 @@ final class ChatStore {
     private let pairing: Pairing?
     private let demo: Bool
     private let api = APIClient()
+    private var deferredPickerHeader: ChatHeader?
+    private let pickRequest: ((Pairing, String, PickBody) async throws -> PickReply)?
     /// D8: the composer's recorder
     #if canImport(AVFoundation)
     let voice: VoiceController
@@ -130,10 +132,11 @@ final class ChatStore {
     private var demoCards: [String: CardDetail] = [:]
     private var loaded = false
 
-    init(id: String, pairing: Pairing?, demo: Bool) {
+    init(id: String, pairing: Pairing?, demo: Bool, pickRequest: ((Pairing, String, PickBody) async throws -> PickReply)? = nil) {
         self.id = id
         self.pairing = pairing
         self.demo = demo
+        self.pickRequest = pickRequest
         #if canImport(AVFoundation)
         self.voice = VoiceController(pairing: pairing, demo: demo)
         #endif
@@ -219,7 +222,13 @@ final class ChatStore {
         let dec = JSONDecoder()
         switch e.name {
         case "header":
-            if let h = try? dec.decode(ChatHeader.self, from: data) { acceptHeader(h) }
+            if let h = try? dec.decode(ChatHeader.self, from: data) {
+                if selecting != nil, header?.role == "main", header?.project != nil {
+                    deferredPickerHeader = h
+                } else {
+                    acceptHeader(h)
+                }
+            }
         case "status":
             if let s = try? dec.decode(ChatStatus.self, from: data) { status = s }
         case "turn":
@@ -358,6 +367,9 @@ final class ChatStore {
     }
 
     private func deliver(_ clientId: String) async {
+        if selecting != nil, header?.role == "main", header?.project != nil {
+            return fail(clientId, "Wait for the model change to finish, then retry your message.")
+        }
         if let m = outbox.first(where: { $0.clientId == clientId }), !m.attachments.isEmpty,
            m.expectedPick?.model.hasPrefix("gemini-") == true {
             return fail(clientId, "Google chats accept text only. Remove attachments to send.")
@@ -527,10 +539,14 @@ final class ChatStore {
         defaultPick = m.default
     }
 
-    var pickableModels: [ModelInfo] {
+    private func canPick(_ model: ModelInfo) -> Bool {
+        guard model.provider.lowercased() == "google" else { return true }
         let ordinary = isNew || (header?.role == "chat" && header?.project == nil && header?.canPickGoogle != false)
-        return ordinary ? models : models.filter { $0.provider.lowercased() != "google" }
+        let projectMain = header?.role == "main" && header?.id == id && header?.project?.mainChatId == id && header?.canPickGoogle == true
+        return ordinary || (projectMain && ["gemini-4-neon", "gemini-4-hydrogen"].contains(model.id))
     }
+
+    var pickableModels: [ModelInfo] { models.filter { canPick($0) } }
 
     /// The model the next turn runs on: the chat's, or a new chat's pick (else the PC's default).
     var currentModel: ModelInfo? {
@@ -544,6 +560,7 @@ final class ChatStore {
     }
 
     private func acceptHeader(_ h: ChatHeader) {
+        if let revision = header?.pickRevision, (h.pickRevision ?? -1) < revision { return }
         if let before = header, let old = before.provider, let new = h.provider,
            old.caseInsensitiveCompare(new) != .orderedSame, before.cache?.at == h.cache?.at {
             invalidatedCacheAt = before.cache?.at
@@ -577,8 +594,8 @@ final class ChatStore {
 
     /// The model and effort for the next turn, as the desktop's picker sets them.
     func pick(model: ModelInfo, effort: String?) async {
-        if model.provider.lowercased() == "google" && !isNew && !pickableModels.contains(where: { $0.id == model.id }) {
-            actionError = "Google models are available only in ordinary Full chats."
+        if !canPick(model) {
+            actionError = "Google models are not available in this chat."
             return
         }
         let effort = effort.flatMap { model.efforts.contains($0) ? $0 : nil } ?? Self.defaultEffort(model.efforts)
@@ -589,7 +606,11 @@ final class ChatStore {
         // One host acknowledgement at a time. An arriving old SSE header is not the intent of a send from this picker.
         guard selecting == nil else { return }
         selecting = PickBody(model: model.id, effort: effort)
-        defer { selecting = nil }
+        defer {
+            selecting = nil
+            if let h = deferredPickerHeader { acceptHeader(h) }
+            deferredPickerHeader = nil
+        }
         let before = header
         let previousInvalidatedCacheAt = invalidatedCacheAt
         if let prior = currentModel?.provider ?? header?.provider,
@@ -604,8 +625,11 @@ final class ChatStore {
         if demo { return }
         guard let p = pairing else { return }
         do {
-            let r = try await api.pick(p, chat: id, PickBody(model: model.id, effort: effort))
-            header?.effort = r.effort
+            let body = PickBody(model: model.id, effort: effort, projectPick: before?.projectPick)
+            let r: PickReply
+            if let pickRequest { r = try await pickRequest(p, id, body) }
+            else { r = try await api.pick(p, chat: id, body) }
+            if let h = r.header { acceptHeader(h) } else { header?.effort = r.effort }
         } catch let e as APIError {
             header = before
             invalidatedCacheAt = previousInvalidatedCacheAt

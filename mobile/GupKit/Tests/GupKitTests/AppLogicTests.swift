@@ -300,6 +300,116 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertFalse(s.working)
     }
 
+    func testOnlyEligibleProjectMainOffersSupportedGoogleModels() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        await s.loadModels()
+        var h = try XCTUnwrap(s.header)
+        h.role = "main"
+        h.project = .init(id: "invented", name: "Invented", icon: nil, color: nil, mainChatId: gallery)
+        h.canPickGoogle = true
+        func deliver() throws {
+            s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        }
+        try deliver()
+        XCTAssertEqual(Set(s.pickableModels.filter { $0.provider == "Google" }.map(\.id)),
+                       ["gemini-4-neon", "gemini-4-hydrogen"])
+        h.role = "worker"
+        try deliver()
+        XCTAssertTrue(s.pickableModels.filter { $0.provider == "Google" }.isEmpty)
+        h.role = "main"
+        h.canPickGoogle = nil
+        try deliver()
+        XCTAssertTrue(s.pickableModels.filter { $0.provider == "Google" }.isEmpty)
+        h.canPickGoogle = true
+        h.project?.mainChatId = "other"
+        try deliver()
+        XCTAssertTrue(s.pickableModels.filter { $0.provider == "Google" }.isEmpty)
+    }
+
+    func testProjectHeaderRejectsOlderOrUnversionedStreamAfterNewRevision() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        let h = try XCTUnwrap(s.header)
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(h)) as? [String: Any])
+        func deliver(_ revision: Int?, _ model: String) throws {
+            payload["pickRevision"] = revision
+            payload["modelId"] = model
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            s.handle(SSEEvent(name: "header", data: String(decoding: data, as: UTF8.self)))
+        }
+        try deliver(20, "gemini-4-neon")
+        try deliver(19, "claude-old")
+        XCTAssertEqual(s.header?.modelId, "gemini-4-neon")
+        try deliver(nil, "claude-unversioned")
+        XCTAssertEqual(s.header?.modelId, "gemini-4-neon")
+        try deliver(20, "gemini-matching")
+        XCTAssertEqual(s.header?.modelId, "gemini-matching")
+        try deliver(21, "gemini-newer")
+        XCTAssertEqual(s.header?.modelId, "gemini-newer")
+    }
+
+    func testProjectPickAppliesResponseAndBlocksSendWhileInFlight() async throws {
+        let f: ChatFixture = try XCTUnwrap(Demo.load(gallery, in: "fixtures/chats"))
+        var old = f.header
+        old.role = "main"
+        old.project = .init(id: "invented", name: "Invented", icon: nil, color: nil, mainChatId: gallery)
+        old.canPickGoogle = true
+        old.running = true
+        old.mode = "manual"
+        old.pickRevision = 10
+        let destination = String(repeating: "b", count: 64)
+        old.projectPick = .init(projectId: "invented", token: destination)
+        var fresh = old
+        fresh.modelId = "gemini-4-neon"
+        fresh.model = "Neon"
+        fresh.provider = "Google"
+        fresh.effort = "high"
+        fresh.pickRevision = 11
+        let binding = String(repeating: "a", count: 64)
+        fresh.projectText = .init(projectId: "invented", token: binding)
+        let pairing = Pairing(baseURL: URL(string: "https://desktop.example.ts.net:10005")!, token: "fixture", pairedAt: Date(), pcName: "fixture")
+        var store: ChatStore!
+        store = ChatStore(id: gallery, pairing: pairing, demo: false, pickRequest: { _, _, request in
+            XCTAssertEqual(request.projectPick, old.projectPick)
+            store.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(old), as: UTF8.self)))
+            await store.send(text: "keep this", attachments: [])
+            if let clientId = store.outbox.first?.clientId { await store.retry(clientId) }
+            let encoded = try JSONEncoder().encode(PickReply(ok: true, model: "gemini-4-neon", effort: "high", header: fresh))
+            return try JSONDecoder().decode(PickReply.self, from: encoded)
+        })
+        store.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(old), as: UTF8.self)))
+        await store.pick(model: ModelInfo(id: "gemini-4-neon", label: "Neon", provider: "Google", note: nil, efforts: ["high"]), effort: "high")
+        XCTAssertNotNil(store.outbox.first?.failed)
+        XCTAssertEqual(store.header?.projectText?.token, binding)
+        store.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(old), as: UTF8.self)))
+        XCTAssertEqual(store.header?.modelId, "gemini-4-neon")
+        XCTAssertEqual(store.header?.projectText?.token, binding)
+    }
+
+    func testProjectPickRejectsUnsupportedGoogleAndAcceptsHydrogen() async throws {
+        let s = ChatStore(id: gallery, pairing: nil, demo: true)
+        await s.run()
+        var h = try XCTUnwrap(s.header)
+        h.role = "main"
+        h.project = .init(id: "invented", name: "Invented", icon: nil, color: nil, mainChatId: gallery)
+        h.canPickGoogle = true
+        s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
+        let other = ModelInfo(id: "gemini-other", label: "Other", provider: "Google", note: nil, efforts: ["high"])
+        await s.pick(model: other, effort: "high")
+        XCTAssertNotNil(s.actionError)
+        XCTAssertNotEqual(s.header?.modelId, "gemini-other")
+        let hydrogen = ModelInfo(id: "gemini-4-hydrogen", label: "Hydrogen", provider: "Google", note: nil, efforts: ["high"])
+        await s.pick(model: hydrogen, effort: "high")
+        XCTAssertEqual(s.header?.modelId, "gemini-4-hydrogen")
+    }
+
+    func testPickReplyStillDecodesWithoutHeader() throws {
+        let reply = try JSONDecoder().decode(PickReply.self, from: Data(#"{"ok":true,"model":"example","effort":"high"}"#.utf8))
+        XCTAssertNil(reply.header)
+        XCTAssertEqual(reply.model, "example")
+    }
+
     func testProjectOwnedPickerCanLeaveGoogleButDoesNotOfferIt() async throws {
         let s = ChatStore(id: gallery, pairing: nil, demo: true)
         await s.run()
