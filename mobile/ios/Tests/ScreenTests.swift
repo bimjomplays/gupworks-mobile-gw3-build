@@ -1733,6 +1733,32 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(find(app, "Looks good").exists)
     }
 
+    func testProjectMainGooglePicker() {
+        let app = project()
+        app.buttons["gauge"].tap()
+        let neon = app.buttons["model-gemini-4-neon"]
+        for _ in 0..<5 where !neon.isHittable { app.swipeUp() }
+        XCTAssertTrue(neon.waitForExistence(timeout: 5))
+        neon.tap()
+        XCTAssertTrue(neon.isSelected)
+        shot("project-google-model")
+        let hydrogen = app.buttons["model-gemini-4-hydrogen"]
+        for _ in 0..<5 where !hydrogen.isHittable { app.swipeUp() }
+        XCTAssertTrue(hydrogen.waitForExistence(timeout: 5))
+        hydrogen.tap()
+        XCTAssertTrue(hydrogen.isSelected)
+        shot("project-google-hydrogen")
+    }
+
+    func testProjectWorkerGooglePickerUnavailable() {
+        let app = launch(["-place", "projects", "-push", contact])
+        XCTAssertTrue(el(app, "threadPill").waitForExistence(timeout: 20))
+        app.buttons["gauge"].tap()
+        XCTAssertTrue(app.buttons["model-claude-sonnet-5-5"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["model-gemini-4-neon"].exists)
+        XCTAssertFalse(app.buttons["model-gemini-4-hydrogen"].exists)
+    }
+
     /// a127: drag the chat down a little (older turns come into view) so text passes under the glass top bar
     private func scrollUnderBar(_ app: App, by fraction: CGFloat = 0.18) {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))

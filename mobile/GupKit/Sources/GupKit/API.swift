@@ -224,12 +224,14 @@ struct ModeReply: Codable, Equatable {
 struct PickBody: Codable, Equatable {
     var model: String
     var effort: String?
+    var projectPick: ProjectTextTarget? = nil
 }
 
 struct PickReply: Codable, Equatable {
     var ok: Bool
     var model: String
     var effort: String
+    var header: ChatHeader?
 }
 
 struct ModelInfo: Codable, Equatable, Identifiable {
