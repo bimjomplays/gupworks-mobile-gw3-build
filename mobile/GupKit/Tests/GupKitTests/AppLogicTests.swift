@@ -312,7 +312,8 @@ final class ChatStoreTests: XCTestCase {
             s.handle(SSEEvent(name: "header", data: String(decoding: try JSONEncoder().encode(h), as: UTF8.self)))
         }
         try deliver()
-        XCTAssertEqual(s.pickableModels.filter { $0.provider == "Google" }.map(\.id), ["gemini-4-neon"])
+        XCTAssertEqual(Set(s.pickableModels.filter { $0.provider == "Google" }.map(\.id)),
+                       ["gemini-4-neon", "gemini-4-hydrogen"])
         h.role = "worker"
         try deliver()
         XCTAssertTrue(s.pickableModels.filter { $0.provider == "Google" }.isEmpty)
