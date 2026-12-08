@@ -225,11 +225,11 @@
     "start": 1791999461000,
     "state": "done",
     "prompt": {
-     "text": "Tell me when the site is ready to look at."
+     "text": "How is the gallery grid coming along?"
     },
     "handle": {
      "title": "Worked for 2m 40s",
-     "stats": "3 steps",
+     "stats": "2 steps",
      "ms": 160000
     },
     "open": false,
@@ -238,18 +238,18 @@
       "type": "card",
       "id": "toolu_demo7e110007",
       "state": "done",
-      "steps": 3,
-      "title": "Looked at a6's palette",
-      "stats": "3 steps · 11s"
+      "steps": 2,
+      "title": "Checked a21's grid",
+      "stats": "2 steps · 10s"
      },
      {
       "type": "text",
-      "id": "0064b563-0000-4000-8000-00000064b563",
+      "id": "0064b561-0000-4000-8000-00000064b561",
       "answer": true,
       "md": [
        {
         "t": "p",
-        "text": "The contrast pass is in: every page passes with the darker accent. Asked you above."
+        "text": "a21 rebuilt the gallery as a grid: two columns on phones, three on the desktop. Same photos, and the page is 40% shorter. Every page still passes contrast."
        }
       ]
      }
@@ -260,16 +260,21 @@
       "id": "ask-toolu_demo7e110009",
       "answered": false,
       "call": "toolu_demo7e110009",
-      "work": "",
-      "question": "The darker palette is in and every page passes contrast. Is the site ready for your OK?",
+      "work": "a21",
+      "question": "Ship the new gallery grid?",
       "options": [
-       "Looks good",
-       "Show me first"
+       "Ship the grid",
+       "Keep the list"
+      ],
+      "ask": "q7",
+      "details": [
+       "Land a21 as it is.",
+       "Close a21 without landing it."
       ],
       "model": ""
      }
     ],
-    "rev": "c46a8a8bb995",
+    "rev": "b0bdc3b2e244",
     "rewind": true
    }
   ],
@@ -382,9 +387,9 @@
   },
   "toolu_demo7e110007": {
    "id": "toolu_demo7e110007",
-   "title": "Looked at a6's palette",
+   "title": "Checked a21's grid",
    "state": "done",
-   "stats": "3 steps · 11s",
+   "stats": "2 steps · 10s",
    "intent": "",
    "rows": [
     {
@@ -412,15 +417,6 @@
       "total": 1,
       "failed": false
      }
-    },
-    {
-     "id": "toolu_demo7e110009",
-     "tool": "mcp__gupworks-projects__notify_user",
-     "state": "ok",
-     "label": "notify user",
-     "detail": "",
-     "chip": "gupworks-projects",
-     "ms": 300
     }
    ]
   }

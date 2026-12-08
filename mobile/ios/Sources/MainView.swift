@@ -67,6 +67,8 @@ struct MainView: View {
     /// the chat the new chat became, for the menu's highlight
     @State private var madeId: String?
     @State private var showSettings = false
+    /// a342: a notification's call that came before the first list (it opens once the list is in)
+    @State private var pendingCall: String?
     @State private var opened = 0
     /// the stack starts at a page with its own menu button (Projects, File transfer): it and a project's chat opened
     /// from it take the menu's swipe too
@@ -211,14 +213,30 @@ struct MainView: View {
         .environment(overview)
         .sensoryFeedback(.impact(weight: .light), trigger: opened)
         .sheet(isPresented: $showSettings) { SettingsView() }
-        // a230: the needs-you deck over everything (the chip in a chat, a notification, gupworks3://needs/<key>)
-        .fullScreenCover(isPresented: Binding(get: { model.openNeeds != nil },
-                                              set: { if !$0 { model.openNeeds = nil } })) {
-            NeedsDeckView(start: model.openNeeds ?? "") { item in openFromDeck(item) }
+        // a342: every call (the header's count); a notification or gupworks3://needs/<key> opens that call's chat at
+        // the call instead (the list when it is the memory warning or not known)
+        .sheet(isPresented: Binding(get: { model.openNeeds == CallsListView.listMode || model.openNeeds == "" },
+                                    set: { if !$0 { model.openNeeds = nil } })) {
+            CallsListView { item in openFromDeck(item) }
                 .environment(model)
         }
+        .onChange(of: model.openNeeds) { _, key in
+            if let key { want(call: key) }
+        }
+        .onChange(of: model.home != nil) { _, loaded in
+            if loaded, let key = pendingCall {
+                pendingCall = nil
+                want(call: key)
+            }
+        }
+        .onChange(of: model.goToCall) { _, item in
+            // Next (A4): that chat, with its call in view
+            guard let item else { return }
+            model.goToCall = nil
+            openFromDeck(item)
+        }
         .onChange(of: alerts.needs) { _, key in
-            // a needs-you notification was tapped: the deck at its card
+            // a needs-you notification was tapped: its call
             guard let key else { return }
             alerts.needs = nil
             model.openNeeds = key
@@ -358,6 +376,24 @@ struct MainView: View {
         path = p
         onProjects = true
         close()
+    }
+
+    /// a342: a call asked for by its key (a notification, a link): a project's call or a chat's question opens its chat
+    /// with it in view; the memory warning, or one no longer listed, opens the calls list. Before the first list came,
+    /// it waits for it.
+    private func want(call key: String) {
+        guard key != CallsListView.listMode, !key.isEmpty else { return }
+        guard let needs = model.home?.needs else {
+            if model.home == nil { pendingCall = key }
+            model.openNeeds = model.home == nil ? nil : CallsListView.listMode
+            return
+        }
+        if let item = needs.items.first(where: { $0.key == key }), item.kind != "memory", NeedsRevealRequest(item) != nil {
+            model.openNeeds = nil
+            openFromDeck(item)
+        } else {
+            model.openNeeds = CallsListView.listMode
+        }
     }
 
     /// Open chat on a card (or a tap on its name): that chat on the main screen, which brings the card into view

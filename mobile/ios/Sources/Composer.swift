@@ -15,6 +15,9 @@ struct Composer: View {
     @Binding var usageOpen: Bool
     /// a project's chats say who reads it: "Message the main chat", "Message this thread" (a121)
     var prompt: String? = nil
+    /// a342: the open call this main chat's box answers (A3), and what to do once it went (off the list at once)
+    var call: BoundCall? = nil
+    var answered: (BoundCall) -> Void = { _ in }
 
     @State private var showCommands = false
     @State private var showModels = false
@@ -42,9 +45,17 @@ struct Composer: View {
 
     private var hasContent: Bool {
         !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || memo.hasMemo
+            || (bound != nil && store.callPick != nil)
+    }
+
+    /// the call the box answers now: none after New topic, or for a command ("/compact")
+    private var bound: BoundCall? {
+        guard let call, !store.newTopic, !store.draft.hasPrefix("/") else { return nil }
+        return call
     }
 
     private var placeholder: String {
+        if bound != nil { return store.callPick != nil ? "Add a note, or send" : "Or type your answer\u{2026}" }
         if let prompt { return prompt }
         if asking { return "Answer or ask\u{2026}" }
         return store.temporary ? "Temporary chat" : "Ask GupWorks"
@@ -124,6 +135,9 @@ struct Composer: View {
 
     private var box: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let call, !recorder, !memoRecording {
+                CallStrip(call: call, store: store)
+            }
             if !attachments.isEmpty {
                 AttachmentStrip(attachments: $attachments)
                     .padding(.top, 8)
@@ -458,7 +472,7 @@ struct Composer: View {
         let words = VoiceMath.merge(store.draft, said)
         if send && store.composerCanSend {
             store.draft = ""
-            await store.send(text: words, attachments: takeAttachments())
+            await deliver(words, takeAttachments())
         } else {
             store.put(words)
         }
@@ -514,7 +528,19 @@ struct Composer: View {
         guard hasContent, store.composerCanSend else { return }
         let words = store.draft, picked = takeAttachments()
         store.draft = ""
-        Task { await store.send(text: words, attachments: picked) }
+        Task { await deliver(words, picked) }
+    }
+
+    /// a342: bound to a call, the words answer it ("1", "1, and …", his own words, or a tapped answer with its note) and
+    /// close only it; else a normal message
+    private func deliver(_ words: String, _ files: [Attachment]) async {
+        if !words.trimmingCharacters(in: .whitespaces).hasPrefix("/"), let call = bound,
+           let a = call.answer(words, picked: store.callPick) {
+            answered(call)
+            await store.send(call: a, attachments: files)
+        } else {
+            await store.send(text: words, attachments: files)
+        }
     }
 
     // MARK: attachments

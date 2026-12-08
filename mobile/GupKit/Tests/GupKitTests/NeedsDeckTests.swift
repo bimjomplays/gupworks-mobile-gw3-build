@@ -26,12 +26,14 @@ final class NeedsDeckTests: XCTestCase {
                    dismissed: dismissed)
     }
 
-    func testOldestFirstOverEverySource() {
+    func testBlockingFirstThenOldestOverEverySource() {
+        var waits = item("w", since: now - min)
+        waits.blocking = true
         let s = state([item("b", since: now - 5 * min), item("a", since: now - 12 * min),
-                       item("c", "permission", since: now - 8 * min, project: nil, source: "chat")])
+                       item("c", "permission", since: now - 8 * min, project: nil, source: "chat"), waits])
         let deck = NeedsDeck(s, now: now)
-        XCTAssertEqual(deck.waiting.map(\.key), ["a", "c", "b"])
-        XCTAssertEqual(deck.position(0), "1 of 3")
+        XCTAssertEqual(deck.waiting.map(\.key), ["c", "w", "a", "b"], "a chat's permission and work waiting on him first")
+        XCTAssertEqual(deck.position(0), "1 of 4")
         XCTAssertTrue(deck.shown)
     }
 
@@ -58,23 +60,40 @@ final class NeedsDeckTests: XCTestCase {
         XCTAssertEqual(deck.parked.map(\.items), [2, 0])
     }
 
-    func testTheChip() {
-        XCTAssertNil(NeedsDeck(nil, now: now).chip, "nothing waiting, nothing parked: no chip")
+    func testTheHeaderCount() {
+        XCTAssertNil(NeedsDeck(nil, now: now).count, "nothing waiting, nothing parked: no count")
         XCTAssertFalse(NeedsDeck(.empty, now: now).shown)
         let one = NeedsDeck(state([item("a", since: now)]), now: now)
-        XCTAssertEqual(one.chip?.text, "1 needs you")
-        XCTAssertEqual(one.chip?.tone, .violet)
-        let perm = NeedsDeck(state([item("a", "permission", since: now - min, source: "chat"), item("b", since: now)]), now: now)
-        XCTAssertEqual(perm.chip?.text, "2 need you")
-        XCTAssertEqual(perm.chip?.tone, .amber, "the oldest decides: a chat waiting for permission")
-        let violetFirst = NeedsDeck(state([item("b", since: now - min), item("a", "permission", since: now, source: "chat")]), now: now)
-        XCTAssertEqual(violetFirst.chip?.tone, .violet)
+        XCTAssertEqual(one.count?.n, 1)
+        XCTAssertEqual(one.count?.tone, .violet)
         let mem = NeedsDeck(state([item("b", since: now - min), item("m", "memory", since: now, project: nil, source: "memory")]), now: now)
-        XCTAssertEqual(mem.chip?.tone, .red, "memory nearly full outranks the rest")
+        XCTAssertEqual(mem.count?.n, 2)
+        XCTAssertEqual(mem.count?.tone, .red, "memory nearly full turns it red")
         let parkedOnly = NeedsDeck(state([item("a", since: now, project: "trip")], parked: ["trip"]), now: now)
-        XCTAssertEqual(parkedOnly.chip?.text, "1 parked")
-        XCTAssertEqual(parkedOnly.chip?.tone, .grey)
+        XCTAssertEqual(parkedOnly.count?.n, 0)
+        XCTAssertEqual(parkedOnly.count?.tone, .grey)
         XCTAssertTrue(parkedOnly.shown)
+    }
+
+    func testNextCallIsTheFirstOneElsewhere() {
+        var here = item("here", since: now - 9 * min)
+        here.chatId = "main"
+        let s = state([here, item("m", "memory", since: now - 8 * min, project: nil, source: "memory"),
+                       item("x", since: now - 5 * min), item("y", since: now - 2 * min)])
+        let deck = NeedsDeck(s, now: now)
+        XCTAssertEqual(deck.next(after: "main")?.item.key, "x", "not this chat's, not the memory warning")
+        XCTAssertEqual(deck.next(after: "main")?.left, 2)
+        XCTAssertNil(NeedsDeck(state([here]), now: now).next(after: "main"))
+    }
+
+    func testCallLabels() {
+        XCTAssertEqual(item("a", since: 0).callLabel, "DECIDE")
+        XCTAssertEqual(item("a", "next", since: 0).callLabel, "DONE \u{00B7} NEXT")
+        XCTAssertEqual(item("a", "permission", since: 0).callLabel, "PERMISSION")
+        XCTAssertEqual(item("a", "memory", since: 0).callLabel, "MEMORY")
+        var move = item("a", since: 0)
+        move.move = true
+        XCTAssertEqual(move.callLabel, "YOUR MOVE")
     }
 
     func testToneOfEachKind() {
@@ -145,13 +164,18 @@ final class NeedsDeckTests: XCTestCase {
     func testDemoAndRealPayloadsDecode() throws {
         let n: NeedsState = try XCTUnwrap(Demo.load("needs"))
         let deck = NeedsDeck(n, now: 1_792_000_000_000)
-        XCTAssertEqual(deck.waiting.map(\.name), ["Home server", "Lumen Studio website", "Gallery lightbox fix",
-                                                  "Garden planner", "Recipe scaler"])
-        XCTAssertEqual(deck.waiting.map { NeedsDeck.wait(1_792_000_000_000 - $0.since) }, ["12m", "8m", "5m", "3m", "1m"])
-        XCTAssertEqual(deck.chip?.text, "5 need you")
-        XCTAssertEqual(deck.chip?.tone, .violet)
+        XCTAssertEqual(deck.waiting.map(\.name), ["Lumen Studio website", "Gallery lightbox fix", "Home server",
+                                                  "Garden planner", "Recipe scaler"], "blocking first, then oldest")
+        XCTAssertEqual(deck.waiting.map { NeedsDeck.wait(1_792_000_000_000 - $0.since) }, ["8m", "5m", "12m", "3m", "1m"])
+        XCTAssertEqual(deck.count?.n, 5)
+        XCTAssertEqual(deck.count?.tone, .violet)
         XCTAssertEqual(deck.parked.map(\.items), [1])
-        XCTAssertEqual(deck.waiting[1].pictures?.count, 2)
+        XCTAssertEqual(deck.waiting[0].pictures?.count, 2)
+        XCTAssertEqual(deck.waiting[0].ifIgnored, "wait")
+        XCTAssertEqual(deck.waiting[0].blocking, true)
+        // no filler answers in the demo (the owner's rule)
+        let filler: Set<String> = ["Later", "Not now", "Do it later", "Nothing for now", "Keep going", "Something else"]
+        XCTAssertFalse(n.items.flatMap(\.options).contains { filler.contains($0.label) })
         let mem: NeedItem = try XCTUnwrap(Demo.load("needs-memory"))
         XCTAssertEqual(mem.kind, "memory")
         // what gw3-phone sends (tools/test_gw3_needs.py's shapes): extra keys are fine, missing optional ones too
@@ -193,6 +217,9 @@ final class NeedsDeckTests: XCTestCase {
         await app.snooze(need: app.needsDeck.waiting[0])
         await app.dismiss(need: app.needsDeck.waiting[0])
         XCTAssertEqual(app.needsDeck.waiting.map(\.name), ["Garden planner", "Recipe scaler"])
+        // answered from the chat's bound box: off at once, until the PC's next list
+        app.answered(call: "ask:garden-planner-1a2b:q4")
+        XCTAssertEqual(app.needsDeck.waiting.map(\.name), ["Recipe scaler"])
         XCTAssertEqual(app.needsDeck.parked.map(\.items), [1])
         await app.park(project: "trip-planner-2c4e", false)
         XCTAssertEqual(app.needsDeck.waiting.first?.name, "Trip planner", "brought back: its question, oldest, comes first")
@@ -212,7 +239,7 @@ final class NeedsDeckTests: XCTestCase {
     func testOpenChatFindsTheCard() throws {
         let fixture: ChatFixture = try XCTUnwrap(Demo.load("00000066-1111-4222-8333-000000000066", in: "fixtures/chats"))
         let turns = fixture.turns.turns
-        let row = try XCTUnwrap(NeedsReveal.row(in: turns, question: "The darker palette is in and every page passes contrast. Is the site ready for your OK?"))
+        let row = try XCTUnwrap(NeedsReveal.row(in: turns, question: "Ship the new gallery grid?"))
         XCTAssertTrue(row.hasSuffix("/outside/ask-toolu_demo7e110009"))
         XCTAssertEqual(NeedsReveal.row(in: turns, question: "something it never asked"), row, "else its newest open one")
         XCTAssertNil(NeedsReveal.row(in: [], question: "x"))

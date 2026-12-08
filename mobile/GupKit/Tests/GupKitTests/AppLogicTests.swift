@@ -147,19 +147,23 @@ final class TalkAPITests: XCTestCase {
     func testAskCardAnswerNamesItsQuestion() async throws {
         let card = try JSONDecoder().decode(Outside.self, from: Data(#"{"type":"ask","id":"ask-c1","call":"c1","work":"a6","question":"Land?","options":["Yes","No"],"ask":"q3"}"#.utf8))
         XCTAssertEqual(card.words(for: "Yes"), "a6: Yes")
-        XCTAssertEqual(card.pick(for: "Yes"), AskPick(id: "q3", answer: "Yes"))
+        XCTAssertEqual(card.pick(for: "Yes"), AskPick(id: "q3", answer: "Yes", option: 0))
         let old = try JSONDecoder().decode(Outside.self, from: Data(#"{"type":"ask","id":"ask-c2","question":"Ship?","options":["Ship"]}"#.utf8))
         XCTAssertEqual(old.words(for: "Ship"), "Ship")
         XCTAssertNil(old.pick(for: "Ship"))
         let body = OutgoingBody(clientId: "c-1", text: "a6: Yes", files: [], ask: card.pick(for: "Yes"))
         let obj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any]
-        XCTAssertEqual(obj?["ask"] as? [String: String], ["id": "q3", "answer": "Yes"])
+        let ask = obj?["ask"] as? [String: Any]
+        XCTAssertEqual(ask?["id"] as? String, "q3")
+        XCTAssertEqual(ask?["answer"] as? String, "Yes")
+        XCTAssertEqual(ask?["option"] as? Int, 0)
+        XCTAssertNil(ask?["note"], "no note: not sent")
         let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(OutgoingBody(clientId: "c-2", text: "Hi", files: []))) as? [String: Any]
         XCTAssertNil(plain?["ask"])
         let s = ChatStore(id: "00000000-0000-4000-8000-000000000001", pairing: nil, demo: false)
         await s.send(text: "a6: Yes", attachments: [], ask: card.pick(for: "Yes"))
         let kept = s.outbox.first?.ask
-        XCTAssertEqual(kept, AskPick(id: "q3", answer: "Yes"))  // kept for Retry
+        XCTAssertEqual(kept, AskPick(id: "q3", answer: "Yes", option: 0))  // kept for Retry
     }
 
     func testRepliesDecode() throws {

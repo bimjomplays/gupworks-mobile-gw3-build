@@ -19,10 +19,6 @@
     {
      "label": "Leave it as is",
      "detail": "Rely on sleeping chats, memory limits and the warning."
-    },
-    {
-     "label": "Do it later",
-     "detail": "Ask again in a week, once the new limits have run."
     }
    ],
    "recommended": 0,
@@ -56,6 +52,8 @@
    "since": 1791999520000,
    "work": "a21",
    "workTitle": "Gallery as a grid",
+   "blocking": true,
+   "ifIgnored": "wait",
    "pictures": [
     {
      "url": "demo:media/gallery-before.png",
@@ -121,10 +119,6 @@
     {
      "label": "Seed inventory",
      "detail": "From the Ideas note: what you have and what runs out."
-    },
-    {
-     "label": "Nothing for now",
-     "detail": "Leave the project quiet until you ask."
     }
    ],
    "recommended": 0,

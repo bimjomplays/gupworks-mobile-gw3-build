@@ -324,7 +324,7 @@ final class ScreenTests: XCTestCase {
         shot("01-projects")
         el(app, "project-lumen-studio").tap()
         XCTAssertTrue(el(app, "projectPill").waitForExistence(timeout: 10))
-        XCTAssertTrue(find(app, "NEEDS YOU").waitForExistence(timeout: 10))
+        XCTAssertTrue(find(app, "YOUR CALL").waitForExistence(timeout: 10))
         spin(1.5)  // the Overview used to slide in after the push settled
         XCTAssertFalse(el(app, "overviewGlance").exists, "the Projects page opens the main chat, not the Overview")
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -1718,7 +1718,7 @@ final class ScreenTests: XCTestCase {
     /// 05: the main chat with live thread cards and its own question
     func testP05Project() {
         let app = project()
-        XCTAssertTrue(find(app, "NEEDS YOU").waitForExistence(timeout: 10))
+        XCTAssertTrue(find(app, "YOUR CALL").waitForExistence(timeout: 10))
         XCTAssertTrue(el(app, "threadCard-a4").exists)
         XCTAssertTrue(find(app, "a4 \u{00B7} working").exists)
         XCTAssertTrue(find(app, "a3 \u{00B7} landed").exists)
@@ -1726,11 +1726,12 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(el(app, "composer").placeholderValue, "Message the main chat")
         sleep(1)
         shot("05-project")
-        let first = app.buttons["askOption-0"]
+        // no list from the PC (an older one): a tap answers at once, as the old card did
+        let first = el(app, "callOption-0")
         XCTAssertGreaterThanOrEqual(first.frame.height, 44)
         first.tap()
         XCTAssertTrue(find(app, "ANSWERED").waitForExistence(timeout: 5))
-        XCTAssertTrue(find(app, "Looks good").exists)
+        XCTAssertTrue(find(app, "Ship the grid").exists)
     }
 
     func testProjectMainGooglePicker() {
@@ -1770,7 +1771,7 @@ final class ScreenTests: XCTestCase {
     /// a127: no band across the top; the glass pills float and the chat shows blurred behind them
     func testA127GlassBarProject() {
         let app = project()
-        XCTAssertTrue(find(app, "NEEDS YOU").waitForExistence(timeout: 10))
+        XCTAssertTrue(find(app, "YOUR CALL").waitForExistence(timeout: 10))
         XCTAssertTrue(el(app, "overviewButton").exists)
         scrollUnderBar(app)
         shot("a127-project-chat")
@@ -1798,7 +1799,7 @@ final class ScreenTests: XCTestCase {
     /// a130: the same scrolled chats, with the turns showing through dimmed under the status bar (no black strip)
     func testA130SeeThroughProject() {
         let app = project()
-        XCTAssertTrue(find(app, "NEEDS YOU").waitForExistence(timeout: 10))
+        XCTAssertTrue(find(app, "YOUR CALL").waitForExistence(timeout: 10))
         scrollUnderBar(app)
         shot("a130-project-chat")
         scrollUnderBar(app, by: 0.3)
@@ -2192,199 +2193,154 @@ final class ScreenTests: XCTestCase {
         shot("studio-28-chat")
     }
 
-    // MARK: a230: the needs-you deck (docs/needs-phone-mockups/round1, Option 4)
+    // MARK: a342: the reply is the decision (docs/cards/rethink, mockups A3 and A4)
 
     private let wallpaper = "00000001-1111-4222-8333-000000000001"
     private let lumenMain = "00000066-1111-4222-8333-000000000066"
 
-    /// a chat with the demo's needs-you items (fixtures/needs.json) and its chip
-    private func needsChat(_ extra: [String] = [], chat id: String? = nil) -> App {
-        let app = launch(["-needs", "-open", id ?? wallpaper] + extra)
-        XCTAssertTrue(el(app, "needsChip").waitForExistence(timeout: 20), "the chip under the title")
+    /// Lumen's main chat with the demo's calls (fixtures/needs.json): its last reply ends with the call q7
+    private func callChat(_ extra: [String] = []) -> App {
+        let app = launch(["-needs", "-place", "projects", "-push", lumenMain] + extra)
+        XCTAssertTrue(el(app, "projectPill").waitForExistence(timeout: 20))
+        XCTAssertTrue(el(app, "call").waitForExistence(timeout: 10), "the call at the end of the reply")
         return app
     }
 
-    /// the chip, then the deck at its first card
-    private func openDeck(_ app: App) {
-        el(app, "needsChip").tap()
-        XCTAssertTrue(el(app, "needsPosition").waitForExistence(timeout: 10))
+    /// the header's count, then every call
+    private func openCalls(_ app: App) {
+        let count = el(app, "callsCount")
+        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        count.tap()
+        XCTAssertTrue(el(app, "callsList").waitForExistence(timeout: 10))
     }
 
-    private func position(_ app: App) -> String { el(app, "needsPosition").label }
-
-    /// an element of the card on screen (the cards beside it carry the same ids); a tall card (pictures) scrolls up
-    /// to it first, as a finger would
-    private func onCard(_ app: App, _ id: String) -> Element {
-        let all = app.descendants(matching: .any).matching(identifier: id)
-        let cards = el(app, "needsCards")
-        for _ in 0..<5 {
-            // inside the cards' own box: below it, the tap would land on Snooze · Open chat · Dismiss (SwiftUI's one
-            // hosting view makes isHittable true there too)
-            let box = cards.frame.insetBy(dx: 0, dy: 8)
-            for i in 0..<all.count {
-                let f = all.element(boundBy: i).frame
-                if box.contains(CGPoint(x: f.midX, y: f.midY)) { return all.element(boundBy: i) }
-            }
-            cards.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-                .press(forDuration: 0.02, thenDragTo: cards.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
-                       withVelocity: .slow, thenHoldForDuration: 0.1)
-            sleep(1)
-        }
-        XCTFail("\(id) is on no card on screen")
-        return all.firstMatch
+    // ci-covers: Calls.swift Composer.swift ChatView.swift
+    func testCalls1InTheReply() {
+        let app = callChat()
+        XCTAssertTrue(find(app, "YOUR CALL").exists)
+        XCTAssertTrue(find(app, "Ship the new gallery grid?").exists)
+        XCTAssertTrue(el(app, "callOption-0").label.contains("Ship the grid"))
+        XCTAssertTrue(el(app, "callOption-0").label.contains("recommended"), "the first answer is the recommended one")
+        XCTAssertTrue(el(app, "callOption-1").label.contains("Close a21 without landing it."), "each says where it leads")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "callPicture").count, 2, "Before and After")
+        // the box answers that call only
+        XCTAssertTrue(el(app, "callStrip").exists)
+        XCTAssertTrue(find(app, "Answering: Ship the new gallery grid?").exists)
+        XCTAssertEqual(box(app).placeholderValue, "Or type your answer\u{2026}")
+        // the count replaced the "need you" chip
+        XCTAssertEqual(el(app, "callsCount").label, "5 calls")
+        XCTAssertFalse(el(app, "needsChip").exists)
+        sleep(1)
+        shot("calls-1-in-the-reply")
     }
 
-    /// a sideways swipe across the cards (left: the next card)
-    private func swipeCards(_ app: App, left: Bool) {
-        let cards = el(app, "needsCards")
-        let a = cards.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.85 : 0.15, dy: 0.3))
-        let b = cards.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.3))
-        a.press(forDuration: 0.02, thenDragTo: b, withVelocity: Velocity(rawValue: 1500), thenHoldForDuration: 0)
+    func testCalls2PickWithANoteThenNext() {
+        let app = callChat()
+        el(app, "callOption-0").tap()
+        XCTAssertTrue(el(app, "callPickChip").waitForExistence(timeout: 5), "the tapped answer goes in the box")
+        XCTAssertEqual(box(app).placeholderValue, "Add a note, or send")
+        type(app, "and tell the client it is live")
         sleep(1)
+        shot("calls-2-pick-with-a-note")
+        app.buttons["send"].tap()
+        XCTAssertTrue(find(app, "a21: Ship the grid, and tell the client it is live").waitForExistence(timeout: 5))
+        XCTAssertTrue(find(app, "Answered your call \u{00B7} Ship the grid + note").waitForExistence(timeout: 5))
+        XCTAssertTrue(el(app, "callAnswered").waitForExistence(timeout: 5), "answered: the call folds")
+        XCTAssertFalse(el(app, "callStrip").exists, "the box is free again")
+        // A4: straight to the next call elsewhere
+        let next = el(app, "nextCall")
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.label.contains("Gallery lightbox fix"), next.label)
+        XCTAssertTrue(next.label.contains("4 left"), next.label)
+        XCTAssertTrue(poll(5) { self.el(app, "callsCount").label == "4 calls" })
+        sleep(1)
+        shot("calls-3-next")
+        next.tap()
+        XCTAssertTrue(el(app, "projectPill").waitForNonExistence(timeout: 10), "that chat opened")
+        XCTAssertTrue(el(app, "chatTitle").waitForExistence(timeout: 10))
     }
 
-    func testNeedsDeck1Chip() {
-        let plain = launch(["-open", wallpaper])
-        XCTAssertTrue(plain.descendants(matching: .any)["chatTitle"].waitForExistence(timeout: 20))
-        XCTAssertFalse(el(plain, "needsChip").exists, "nothing waiting: no chip")
-        let app = needsChat()
-        XCTAssertTrue(el(app, "needsChip").label.contains("5 need you"))
+    func testCalls3NewTopicThenTwo() {
+        let app = callChat()
+        // New topic: a normal message, the call stays open
+        el(app, "callNewTopic").tap()
+        XCTAssertTrue(find(app, "New topic \u{00B7} your call stays open").waitForExistence(timeout: 5))
+        type(app, "Also check the contact form")
         sleep(1)
-        shot("needs-deck-1-chip")
+        shot("calls-4-new-topic")
+        app.buttons["send"].tap()
+        XCTAssertTrue(find(app, "This is the demo").waitForExistence(timeout: 5))
+        XCTAssertTrue(el(app, "call").exists, "still open")
+        XCTAssertTrue(find(app, "Answering: Ship the new gallery grid?").waitForExistence(timeout: 5), "back on the call")
+        // "2" picks the second answer
+        type(app, "2")
+        app.buttons["send"].tap()
+        XCTAssertTrue(find(app, "a21: Keep the list").waitForExistence(timeout: 5))
+        XCTAssertTrue(find(app, "Answered your call \u{00B7} Keep the list").waitForExistence(timeout: 5))
+        XCTAssertTrue(find(app, "Got it, that answers my call").waitForExistence(timeout: 5))
+        XCTAssertFalse(el(app, "callStrip").exists)
     }
 
-    func testNeedsDeck2Cards() {
-        let app = needsChat()
-        openDeck(app)
-        XCTAssertEqual(position(app), "1 of 5")
-        XCTAssertTrue(find(app, "Add 32 GB of real swap on the SSD as a safety net?").exists)
-        XCTAssertTrue(find(app, "Recommended").exists)
-        XCTAssertTrue(find(app, "Home server").exists)
-        for id in ["needsSnooze", "needsOpenChat", "needsDismiss", "needsClose", "needsAll", "needsSomethingElse"] {
-            XCTAssertTrue(el(app, id).exists, id)
-        }
+    func testCalls4List() {
+        let app = callChat()
+        openCalls(app)
+        XCTAssertTrue(find(app, "Your calls \u{00B7} 5").waitForExistence(timeout: 5))
+        XCTAssertTrue(find(app, "PERMISSION").exists)
+        XCTAssertTrue(find(app, "DECIDE").exists)
+        XCTAssertTrue(find(app, "DONE \u{00B7} NEXT").exists)
+        XCTAssertTrue(find(app, "Parked \u{00B7} 1").exists)
+        // blocking first: Lumen's call (it waits) and the chat's permission above the older question
+        let lumen = el(app, "callsRow-ask:lumen-studio:q7"), home = el(app, "callsRow-ask:home-server-5e6f:q3")
+        XCTAssertLessThan(lumen.frame.minY, home.frame.minY)
         sleep(1)
-        shot("needs-deck-2-question")
-        // swipe: the next card, and back
-        swipeCards(app, left: true)
-        XCTAssertTrue(poll(5) { self.position(app) == "2 of 5" }, position(app))
-        swipeCards(app, left: false)
-        XCTAssertTrue(poll(5) { self.position(app) == "1 of 5" }, position(app))
-        // one tap answers; the next card slides in
-        onCard(app, "needsAnswer-0").tap()
-        XCTAssertTrue(poll(5) { self.position(app) == "1 of 4" }, position(app))
-        XCTAssertTrue(find(app, "a21: Ship the new gallery grid?").waitForExistence(timeout: 5))
-        XCTAssertTrue(el(app, "needsPicture").exists, "Before and After")
-        sleep(1)
-        shot("needs-deck-3-pictures")
+        shot("calls-5-list")
+        // one tap answers from the list
+        el(app, "callsAnswer-ask:home-server-5e6f:q3-0").tap()
+        XCTAssertTrue(find(app, "Your calls \u{00B7} 4").waitForExistence(timeout: 5))
+        // Bring back: the parked project's call joins the others
+        let back = el(app, "callsBringBack-trip-planner-2c4e")
+        for _ in 0..<4 where !back.isHittable { app.swipeUp() }
+        back.tap()
+        XCTAssertTrue(find(app, "Your calls \u{00B7} 5").waitForExistence(timeout: 5))
+        // Open reply: that chat with its call in view
+        let open = el(app, "callsOpen-ask:lumen-studio:q7")
+        for _ in 0..<4 where !open.isHittable { app.swipeDown() }
+        open.tap()
+        XCTAssertTrue(el(app, "callsList").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(el(app, "call").waitForExistence(timeout: 10))
     }
 
-    func testNeedsDeck4SomethingElse() {
-        let app = needsChat()
-        openDeck(app)
-        swipeCards(app, left: true)
-        XCTAssertTrue(poll(5) { self.position(app) == "2 of 5" }, position(app))
-        onCard(app, "needsSomethingElse").tap()
-        let field = el(app, "needsOther")
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertTrue(hasFocus(field), "the keyboard is up")
-        XCTAssertTrue("\(field.value ?? "")".hasPrefix("a21: "), "a thread's question starts with its id")
-        field.typeText("ship it, but keep the list on phones")
+    func testCalls5MemoryAndParked() {
+        let app = callChat(["-needsMemory"])
+        XCTAssertEqual(el(app, "callsCount").value.map { "\($0)" }, "Memory nearly full", "red while memory is full")
+        openCalls(app)
+        XCTAssertTrue(find(app, "MEMORY").waitForExistence(timeout: 5))
         sleep(1)
-        XCTAssertTrue(el(app, "needsOtherSend").isHittable, "above the keyboard")
-        shot("needs-deck-4-something-else")
-        el(app, "needsOtherSend").tap()
-        XCTAssertTrue(poll(5) { self.position(app).hasSuffix("of 4") }, position(app))
-        XCTAssertFalse(find(app, "Ship the new gallery grid?").exists)
+        shot("calls-6-memory")
+        el(app, "callsAnswer-memory:m1791999900000-1").tap()
+        XCTAssertTrue(el(app, "memorySheet").waitForExistence(timeout: 10), "Show memory")
+        // only parked: a grey count that opens the list
+        let parked = launch(["-needsParked", "-open", wallpaper])
+        let count = el(parked, "callsCount")
+        XCTAssertTrue(count.waitForExistence(timeout: 20))
+        XCTAssertEqual(count.label, "Parked projects")
+        count.tap()
+        XCTAssertTrue(el(parked, "callsBringBack-trip-planner-2c4e").waitForExistence(timeout: 10))
     }
 
-    func testNeedsDeck5Memory() {
-        let app = needsChat(["-needsMemory"])
-        openDeck(app)
-        XCTAssertEqual(position(app), "1 of 6")
-        // the red memory warning: Sleep idle chats, Show memory, Dismiss until it fills again
-        el(app, "needsAll").tap()
-        el(app, "needsRow-memory:m1791999900000").tap()
-        XCTAssertTrue(find(app, "Nearly full: 58 of 62 GB in use").waitForExistence(timeout: 5))
-        XCTAssertTrue(find(app, "Sleep idle chats").exists)
-        XCTAssertTrue(el(app, "needsShowMemory").exists)
+    func testCalls6NotificationOpensItsCall() {
+        let app = launch(["-needs", "-open", wallpaper])
+        XCTAssertTrue(el(app, "callsCount").waitForExistence(timeout: 20))
+        XCTAssertFalse(el(app, "callStrip").exists, "a plain chat's box answers no call")
+        // a notification's userInfo "needs": the project's chat at its call
+        StudioAlerts.shared.needs = "ask:lumen-studio:q7"
+        XCTAssertTrue(el(app, "call").waitForExistence(timeout: 10))
+        XCTAssertTrue(poll(5) { self.el(app, "call").isHittable }, "the call is on screen")
+        XCTAssertTrue(el(app, "callStrip").exists)
         sleep(1)
-        shot("needs-deck-5-memory")
-        el(app, "needsShowMemory").tap()
-        XCTAssertTrue(el(app, "memorySleepAll").waitForExistence(timeout: 10))
-        XCTAssertTrue(find(app, "Memory is nearly full").exists)
-        sleep(1)
-        shot("needs-deck-6-memory-sheet")
-        el(app, "memorySleepAll").tap()
-        XCTAssertTrue(find(app, "1 chat put to sleep").waitForExistence(timeout: 5))
-    }
-
-    func testNeedsDeck7List() {
-        let app = needsChat()
-        openDeck(app)
-        el(app, "needsAll").tap()
-        XCTAssertTrue(el(app, "needsList").waitForExistence(timeout: 5))
-        XCTAssertTrue(find(app, "Waiting · 5").exists)
-        XCTAssertTrue(find(app, "Parked · 1").exists)
-        XCTAssertTrue(find(app, "Several answers: open the chat").exists)
-        XCTAssertEqual(el(app, "needsRow-ask:home-server-5e6f:q3").value.map { "\($0)" }, "Current card")
-        sleep(1)
-        shot("needs-deck-7-list")
-        // a row jumps to its card
-        el(app, "needsRow-chat:00000009-1111-4222-8333-000000000009:5b1d0c2e9a41").tap()
-        XCTAssertTrue(poll(5) { self.position(app) == "3 of 5" }, position(app))
-        XCTAssertTrue(find(app, "Allow once").exists, "a chat's permission")
-        sleep(1)
-        shot("needs-deck-8-permission")
-        // Bring back: the parked project's question joins the waiting ones
-        el(app, "needsAll").tap()
-        el(app, "needsBringBack-trip-planner-2c4e").tap()
-        XCTAssertTrue(find(app, "Waiting · 6").waitForExistence(timeout: 5))
-        XCTAssertFalse(find(app, "Parked · 1").exists)
-    }
-
-    func testNeedsDeck9OnlyParked() {
-        let app = needsChat(["-needsParked"])
-        XCTAssertTrue(el(app, "needsChip").label.contains("1 parked"))
-        sleep(1)
-        shot("needs-deck-9-parked-chip")
-        el(app, "needsChip").tap()
-        XCTAssertTrue(el(app, "needsList").waitForExistence(timeout: 5), "only parked: the chip opens the list")
-        XCTAssertTrue(el(app, "needsBringBack-trip-planner-2c4e").exists)
-    }
-
-    func testNeedsDeck10SnoozeDismissAndLinks() {
-        let app = needsChat()
-        // a notification's userInfo "needs" opens the deck at its card
-        StudioAlerts.shared.needs = "ask:garden-planner-1a2b:q4"
-        XCTAssertTrue(el(app, "needsPosition").waitForExistence(timeout: 10))
-        XCTAssertTrue(poll(5) { self.position(app) == "4 of 5" }, position(app))
-        XCTAssertTrue(find(app, "What's next?").exists)
-        el(app, "needsSnooze").tap()
-        XCTAssertTrue(poll(5) { self.position(app) == "4 of 4" }, position(app))
-        el(app, "needsDismiss").tap()
-        XCTAssertTrue(poll(5) { self.position(app) == "3 of 3" }, position(app))
-        el(app, "needsClose").tap()
-        XCTAssertTrue(el(app, "needsPosition").waitForNonExistence(timeout: 5))
-        XCTAssertTrue(el(app, "needsChip").label.contains("3 need you"))
-        // gupworks3://needs/<key>
-        XCTAssertTrue(app.model.open(needsLink: URL(string: "gupworks3://needs/ask:lumen-studio:q7")!))
-        XCTAssertTrue(poll(5) { self.el(app, "needsPosition").exists && self.position(app) == "2 of 3" })
-    }
-
-    func testNeedsDeck11OpenChat() {
-        let app = needsChat()
-        openDeck(app)
-        swipeCards(app, left: true)
-        XCTAssertTrue(poll(5) { self.position(app) == "2 of 5" }, position(app))
-        el(app, "needsOpenChat").tap()
-        XCTAssertTrue(el(app, "needsPosition").waitForNonExistence(timeout: 5))
-        XCTAssertTrue(find(app, "Lumen").waitForExistence(timeout: 10))
-        // the main chat's open ask card in view
-        let card = el(app, "ask")
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
-        XCTAssertTrue(poll(5) { card.isHittable }, "the card is on screen")
-        sleep(1)
-        shot("needs-deck-11-open-chat")
+        shot("calls-7-from-a-notification")
+        // the memory warning, or one no longer waiting: the list
+        XCTAssertTrue(app.model.open(needsLink: URL(string: "gupworks3://needs/memory:gone")!))
+        XCTAssertTrue(el(app, "callsList").waitForExistence(timeout: 10))
     }
 }
