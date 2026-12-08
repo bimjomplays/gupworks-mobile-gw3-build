@@ -168,9 +168,11 @@ struct CallPicture: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        RemoteImage(url: MediaLink.url(pic.url, base: model.pairing?.baseURL), fill: true)
+        // a filled picture asks for its own width; drawn over a clear box it takes the column's half and no more
+        Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: 120)
+            .overlay { RemoteImage(url: MediaLink.url(pic.url, base: model.pairing?.baseURL), fill: true) }
             .clipped()
             .overlay(alignment: .bottomLeading) {
                 if let c = pic.caption, !c.isEmpty {

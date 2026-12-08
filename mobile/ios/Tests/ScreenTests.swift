@@ -2223,6 +2223,10 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(el(app, "callOption-0").label.contains("recommended"), "the first answer is the recommended one")
         XCTAssertTrue(el(app, "callOption-1").label.contains("Close a21 without landing it."), "each says where it leads")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "callPicture").count, 2, "Before and After")
+        // the pictures keep to the column: nothing pushes the reply past the screen's edges
+        let call = el(app, "call").frame, screen = app.frame
+        XCTAssertGreaterThan(call.minX, screen.minX, "the call keeps its left margin")
+        XCTAssertLessThan(call.maxX, screen.maxX, "the call keeps its right margin")
         // the box answers that call only
         XCTAssertTrue(el(app, "callStrip").exists)
         XCTAssertTrue(find(app, "Answering: Ship the new gallery grid?").exists)
