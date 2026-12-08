@@ -3,7 +3,7 @@ import Foundation
 // a342 (docs/cards/rethink, concept A on the iPhone, mockups A3 and A4): the reply is the decision. A project's call
 // is drawn at the end of the reply that made it; the main chat's box answers that call only ("1", "1, and …", or his
 // own words), "New topic" sends a normal message and leaves it open, and after answering, Next names the following
-// call. These are the rules, testable on Linux; the views are in mobile/ios/Sources/Calls.swift.
+// call. These are the rules, testable on Linux; the views are in mobile/ios/Sources/CallViews.swift.
 
 /// What the bound box's words mean (the desktop's FullComposer::parseCallReply): "2", "2.", "1, and turn the widget on
 /// too", "1 - but keep the old one", "1 and …" pick with a note; "2 more things" and anything else are his own words.
