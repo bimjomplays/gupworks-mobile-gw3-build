@@ -137,6 +137,10 @@ struct ProjectTextTarget: Codable, Equatable {
 struct AskPick: Codable, Equatable {
     var id: String
     var answer: String
+    /// a342: the choice he picked (its index) and the note he added ("1, and turn the widget on too"); the PC logs it
+    /// as a pick (call-picked / call-picked-note) instead of typed words
+    var option: Int?
+    var note: String?
 }
 
 /// One of the phone's messages the chat hasn't shown as a turn yet.

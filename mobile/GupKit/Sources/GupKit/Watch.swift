@@ -167,7 +167,9 @@ struct WatchDeck: Equatable {
 
     init(_ state: NeedsState?, now: Double, off: Set<String> = []) {
         let deck = NeedsDeck(state, now: now, dropped: off)
-        let waiting = deck.waiting.map(WatchCard.init)
+        // the watch keeps its oldest-first order (a342 left it as it was; the phone's calls list puts blocking first)
+        let waiting = deck.waiting.sorted { $0.since != $1.since ? $0.since < $1.since : $0.key < $1.key }
+            .map(WatchCard.init)
         cards = waiting.filter { $0.kind == .memory } + waiting.filter { $0.kind != .memory }
         parked = deck.parked.map { WatchParked(projectId: $0.project.projectId, name: $0.project.name, items: $0.items) }
     }

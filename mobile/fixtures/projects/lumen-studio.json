@@ -22,11 +22,11 @@
    "ideas": 5
   },
   "mainNeeds": {
-   "text": "The darker palette is in: ready for your OK?",
-   "question": "The darker palette is in and every page passes contrast. Is the site ready for your OK?",
+   "text": "The gallery grid is ready: ship it?",
+   "question": "Ship the new gallery grid?",
    "options": [
-    "Looks good",
-    "Show me first"
+    "Ship the grid",
+    "Keep the list"
    ],
    "work": null,
    "ts": 1791999760000,

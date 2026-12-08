@@ -178,8 +178,10 @@ struct ChatView: View {
                         .padding(.bottom, 4)
                         .scrollRow("task")
                 }
+                let captions = CallState.captions(store.turns, sent: store.callCaptions)
                 ForEach(store.turns) { t in
-                    TurnView(turn: t, base: store.baseURL, open: folds[t.id] ?? t.open, briefed: t.id == briefed) {
+                    TurnView(turn: t, base: store.baseURL, open: folds[t.id] ?? t.open, briefed: t.id == briefed,
+                             caption: captions[t.id]) {
                         // the fold opens below its row, which stays where it was tapped
                         scroll.hold()
                         withAnimation(.easeInOut(duration: 0.2)) { folds[t.id] = !(folds[t.id] ?? t.open) }
@@ -273,7 +275,22 @@ struct ChatView: View {
                     .padding(.leading, 16).padding(.bottom, 6)
                     .accessibilityIdentifier("chatContext")
                 } else if let sel = video?.selection, !sel.isEmpty { StudioSelectionChip(text: sel) }
-                Composer(store: store, usage: usage, asking: asking, usageOpen: $usageOpen, prompt: composerPrompt)
+                if store.answeredCall, boundCall == nil, let next = model.needsDeck.next(after: store.id) {
+                    // A4: after an answer, the next call elsewhere; a tap opens it, a swipe leaves it for later
+                    NextCallCard(item: next.item, left: next.left) {
+                        store.answeredCall = false
+                        model.goToCall = next.item
+                    } away: {
+                        store.answeredCall = false
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                Composer(store: store, usage: usage, asking: asking, usageOpen: $usageOpen, prompt: composerPrompt,
+                         call: boundCall) { call in
+                    model.answered(call: call.key)
+                }
             }
         }
         .task(id: video.map { "\($0.projectId)/\($0.videoId)" } ?? "") {
@@ -309,11 +326,13 @@ struct ChatView: View {
         // dim below lets them show through at the top instead, as in ChatGPT
         .scrollEdgeEffectHidden(true, for: .top)
         .overlay(alignment: .top) { TopDim() }
-        // a230 (Option 4): "5 need you ›" under the title in every chat; it opens the needs-you deck
-        .overlay(alignment: .top) {
-            NeedsChip().padding(.top, 6).animation(.easeOut(duration: 0.2), value: model.needsDeck.chip?.text)
-        }
         .toolbar { toolbar }
+        // a342: the box answers this chat's open call; when it closes (here, on the PC or elsewhere) the box lets go
+        .onChange(of: boundCall?.key) { _, _ in
+            store.callPick = nil
+            store.newTopic = false
+        }
+        .animation(.easeOut(duration: 0.2), value: store.answeredCall)
         .task(id: "\(model.reveal?.chatId ?? "")|\(store.id)") { await revealCard() }
         .task(id: "\(phase == .active) \(store.id)") {
             if phase == .active { await store.run() }
@@ -322,6 +341,7 @@ struct ChatView: View {
             CardDetailView(store: store, cardId: r.id)
         }
         .environment(\.messageActions, actions)
+        .environment(\.callStore, store)
         .environment(\.chatPhotos, photoSource)
     }
 
@@ -471,6 +491,12 @@ struct ChatView: View {
         Format.chatMeters(store.header, home: model.home?.usage ?? [])
     }
 
+    /// a342: the open call this project main chat's box answers (none in other chats)
+    private var boundCall: BoundCall? {
+        guard mainOf != nil, !store.isNew else { return nil }
+        return BoundCall.of(chat: store.id, needs: model.home?.needs, dropped: model.needsDropped)
+    }
+
     /// a thread's question waits in this chat: the composer reads "Answer or ask…"
     private var asking: Bool {
         store.turns.last?.outside?.contains { $0.type == "ask" && $0.answered != true } ?? false
@@ -569,6 +595,11 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 moreMenu
             }
+        }
+        // a342 (A3 4): how many calls wait, in every chat's header; it opens them all
+        if model.needsDeck.count != nil {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) { CallsCount() }
         }
     }
 
@@ -753,6 +784,8 @@ struct TurnView: View {
     let open: Bool
     /// a thread's first turn: its prompt is the brief, which the task card above stands for (07)
     var briefed = false
+    /// a342 (A4): "Answered your call · Send it now + note" under his message
+    var caption: String? = nil
     let toggle: () -> Void
 
     var body: some View {
@@ -761,6 +794,14 @@ struct TurnView: View {
                 PromptView(turn: turn, base: base)
                     .environment(\.photoScope, ChatPhotos.promptScope(turn.id))
                     .scrollRow("\(turn.id)/prompt")
+                if let caption {
+                    Text(caption)
+                        .font(.system(size: 13))
+                        .foregroundStyle(ChatStyle.dim)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, 5)
+                        .accessibilityIdentifier("callCaption")
+                }
             }
             if let h = turn.handle {
                 HandleRow(handle: h, open: open, turnId: turn.id, toggle: toggle)
@@ -1300,7 +1341,7 @@ private struct OutsideView: View {
     var body: some View {
         switch item.type {
         case "ask":
-            AskCard(item: item).padding(.top, 12)
+            CallInReply(item: item)
         case "threads":
             if live.isEmpty {
                 OutsideBox(title: item.title ?? "", meta: "", foldable: false) {
@@ -1445,73 +1486,6 @@ private struct ThreadCard: View {
         .disabled(live?.chatId == nil)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("threadCard-\(info.id)")
-    }
-}
-
-/// 05's NEEDS YOU card: the main chat's own question (or a thread's, passed on); a choice answers in this chat,
-/// a thread's as `a6: Land it as is`.
-private struct AskCard: View {
-    let item: Outside
-    @Environment(\.messageActions) private var actions
-    @State private var sent: String?
-
-    var body: some View {
-        let answered = item.answered == true || sent != nil
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                HStack(spacing: 8) {
-                    if !answered { Circle().fill(Theme.violet).frame(width: 8, height: 8) }
-                    Text(answered ? "ANSWERED" : "NEEDS YOU")
-                        .font(.system(size: 13, weight: .semibold))
-                        .tracking(0.6)
-                        .foregroundStyle(Theme.violetText)
-                }
-                Spacer()
-                Text((item.work ?? "").isEmpty ? "" : [item.work ?? "", Format.shortModel(item.model ?? "")].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 13))
-                    .foregroundStyle(ChatStyle.dim)
-            }
-            Text(Inline.text(item.question ?? "", color: Color(hex: 0xD8D8D8)))
-                .font(.system(size: 17))
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
-                .padding(.bottom, answered ? 0 : 12)
-            if !answered, let options = item.options, !options.isEmpty {
-                FlowLayout(spacing: 8) {
-                    ForEach(Array(options.enumerated()), id: \.offset) { i, o in
-                        Button {
-                            sent = o
-                            actions.reply(item.words(for: o), item.pick(for: o))
-                        } label: {
-                            Text(o)
-                                .font(.system(size: 16))
-                                .foregroundStyle(i == 0 ? .white : ChatStyle.body)
-                                .padding(.horizontal, 18)
-                                .frame(height: 44)
-                                .background(i == 0 ? ChatStyle.bubble : .clear, in: Capsule())
-                                .overlay(Capsule().stroke(i == 0 ? ChatStyle.bubble : Color(hex: 0x3A3A40), lineWidth: 1))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("askOption-\(i)")
-                    }
-                }
-            }
-            if let s = sent {
-                Text("You answered \u{201C}\(s)\u{201D}")
-                    .font(.system(size: 14))
-                    .foregroundStyle(ChatStyle.dim)
-                    .padding(.top, 8)
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 14)
-        .padding(.bottom, 16)
-        .background(Color(hex: 0x14121E), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color(hex: 0x37325A), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("ask")
     }
 }
 

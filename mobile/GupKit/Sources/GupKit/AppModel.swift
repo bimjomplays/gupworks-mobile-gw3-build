@@ -23,8 +23,11 @@ final class AppModel {
     private(set) var pcSkew: Double = 0
     /// items answered, snoozed or dismissed here a moment ago: off the deck until the PC's next list (a230)
     private(set) var needsDropped: Set<String> = []
-    /// a notification or gupworks3://needs/<key> asks for the deck at that card ("" : the deck's first card)
+    /// the header's count, a notification or gupworks3://needs/<key> asks for the calls (a342: a project's call opens
+    /// its chat at the call; "" or anything else: the calls list)
     var openNeeds: String?
+    /// a342: Next (or Open reply in the calls list) asks for this call's chat, with the call in view
+    var goToCall: NeedItem?
     /// Open chat from the deck: the chat that should bring this question's card into view once it shows (a230)
     var reveal: NeedsRevealRequest?
     private(set) var hello: Hello?
@@ -487,6 +490,13 @@ extension AppModel {
         let stays = item.kind == "memory"  // the warning stays while memory is full (Sleep idle chats moves its numbers)
         if !stays { needsDropped.insert(item.key) }
         return await needsAction("answer", NeedsAction(key: item.key, option: option, text: text), item: item, drop: !stays)
+    }
+
+    /// a342: the chat's bound box answered this call (the message carries the answer): off the list and the box at
+    /// once, until the PC's next list says so too
+    func answered(call key: String) {
+        needsDropped.insert(key)
+        if demo { applyLocally("answer", NeedsAction(key: key)) }
     }
 
     @discardableResult

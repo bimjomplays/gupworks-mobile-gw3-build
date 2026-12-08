@@ -269,6 +269,8 @@ struct Outside: Codable, Equatable, Identifiable {
     var model: String?
     /// an ask's id on the needs-you bar ("q3"; absent from an older PC)
     var ask: String?
+    /// a call's line under each answer: where it leads (a342 draws them in the reply)
+    var details: [String]?
 
     /// an ask card's answer as his message: "a21: Per project" for a thread's question
     func words(for option: String) -> String {
@@ -278,7 +280,7 @@ struct Outside: Codable, Equatable, Identifiable {
     /// which bar question the answer is for, when the PC said
     func pick(for option: String) -> AskPick? {
         guard let id = ask, !id.isEmpty else { return nil }
-        return AskPick(id: id, answer: option)
+        return AskPick(id: id, answer: option, option: options?.firstIndex(of: option))
     }
 
     struct FileChange: Codable, Equatable {

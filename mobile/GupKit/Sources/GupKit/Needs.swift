@@ -44,6 +44,11 @@ struct NeedItem: Codable, Equatable, Identifiable, Hashable {
     var work: String?           // a thread's question: "a21"
     var workTitle: String?
     var pictures: [Picture]?
+    /// a341: work waits on it (the calls list puts it first); ifIgnored "wait" or the option number it goes ahead
+    /// with; move: his own move (a sign-in in a thread's browser)
+    var blocking: Bool?
+    var ifIgnored: String?
+    var move: Bool?
 
     struct Option: Codable, Equatable, Hashable {
         var label: String
@@ -90,20 +95,38 @@ struct NeedsDeck: Equatable {
             if let until = s.snoozed[i.key], until > now { continue }
             out.append(i)
         }
-        waiting = out.sorted { $0.since != $1.since ? $0.since < $1.since : $0.key < $1.key }
+        waiting = Self.order(out)
         parked = s.parked.map { ($0, counts[$0.projectId] ?? 0) }
     }
 
-    /// nothing waits and nothing is parked: no chip
+    /// a341's calls order (gw3_needs.order, the desktop's NeedsQueue): blocking first (the memory warning, a chat
+    /// stuck on a question, permission or plan, work waiting on the answer), then oldest
+    static func order(_ items: [NeedItem]) -> [NeedItem] {
+        items.sorted { a, b in
+            let ba = a.blocks, bb = b.blocks
+            if ba != bb { return ba }
+            return a.since != b.since ? a.since < b.since : a.key < b.key
+        }
+    }
+
+    /// nothing waits and nothing is parked: no count in the header
     var shown: Bool { !waiting.isEmpty || !parked.isEmpty }
 
-    /// the chip under the chat's title: "5 need you" in the most pressing colour, or "1 parked" in grey
-    var chip: (text: String, tone: NeedTone)? {
-        if let first = waiting.first {
-            let tone: NeedTone = waiting.contains { $0.kind == "memory" } ? .red : Self.tone(of: first)
-            return ("\(waiting.count) need\(waiting.count == 1 ? "s" : "") you", tone)
+    /// a342: the header's count (it replaced the "5 need you" chip): how many calls wait, red while the memory warning
+    /// is on; only parked ones: grey 0 that opens the list
+    var count: (n: Int, tone: NeedTone)? {
+        if !waiting.isEmpty {
+            return (waiting.count, waiting.contains { $0.kind == "memory" } ? .red : .violet)
         }
-        return parked.isEmpty ? nil : ("\(parked.count) parked", .grey)
+        return parked.isEmpty ? nil : (0, .grey)
+    }
+
+    /// a342 (A4): the next call after answering one in `chat`: the first waiting call that isn't in that chat (the
+    /// memory warning isn't a call to go to), and how many wait after it
+    func next(after chat: String?) -> (item: NeedItem, left: Int)? {
+        let rest = waiting.filter { $0.kind != "memory" && ($0.chatId ?? "") != (chat ?? "") }
+        guard let first = rest.first else { return nil }
+        return (first, rest.count)
     }
 
     /// violet for questions, amber when a chat waits (a permission, or a chat to open), red for memory
@@ -198,6 +221,21 @@ struct NeedCard: Equatable {
 }
 
 extension NeedItem {
+    /// first in the calls list (gw3_needs.order)
+    var blocks: Bool { ["memory", "question", "permission", "plan"].contains(kind) || blocking == true }
+
+    /// the calls list's tag (src/Calls.cpp callKindLabel)
+    var callLabel: String {
+        switch kind {
+        case "memory": return "MEMORY"
+        case "next": return "DONE \u{00B7} NEXT"
+        case "permission": return "PERMISSION"
+        case "plan": return "PLAN"
+        case "open": return "WAITING"
+        default: return move == true ? "YOUR MOVE" : "DECIDE"
+        }
+    }
+
     /// the list's line and the card's head: "a21: Ship the new gallery grid?" for a thread's question
     var listTitle: String {
         if kind == "open", sig != nil { return "Several answers: open the chat" }

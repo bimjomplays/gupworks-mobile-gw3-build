@@ -187,8 +187,10 @@ final class ProjectLogicTests: XCTestCase {
         let outside = main.turns.turns.flatMap { $0.outside ?? [] }
         XCTAssertEqual(outside.filter { $0.type == "threads" }.flatMap { $0.threads ?? [] }.map(\.id), ["a3", "a4", "a5", "a6"])
         let ask = try XCTUnwrap(outside.first { $0.type == "ask" })
-        XCTAssertEqual(ask.work ?? "", "")
-        XCTAssertEqual(ask.options ?? [], ["Looks good", "Show me first"])
+        XCTAssertEqual(ask.work ?? "", "a21")
+        XCTAssertEqual(ask.options ?? [], ["Ship the grid", "Keep the list"])
+        XCTAssertEqual(ask.ask, "q7", "bound to the list's q7 (fixtures/needs.json)")
+        XCTAssertEqual(ask.details ?? [], ["Land a21 as it is.", "Close a21 without landing it."])
     }
 
     // MARK: a141, the Overview redo (option 1 Sections)

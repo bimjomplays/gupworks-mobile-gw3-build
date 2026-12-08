@@ -120,6 +120,25 @@ final class ChatStore {
     /// the dialog just answered: an older status that still has it doesn't bring it back
     private var answered: (sig: String, at: Date)?
 
+    // a342: the reply is the decision (docs/cards/rethink A3, A4)
+    /// the choice he tapped in the call at the end of the reply: it goes in the box, to send or to add a note to
+    var callPick: Int?
+    /// "New topic": the box sends a normal message and leaves the call open
+    var newTopic = false
+    /// what this phone sent to answer a call (his message's words) and the line under it
+    private(set) var callCaptions: [String: String] = [:]
+    /// a call was just answered from this chat: Next names the following one until he swipes it away or leaves
+    var answeredCall = false
+
+    /// The bound box sent `a`: his message (with the pick that answers that call only), its line, and Next.
+    func send(call a: CallAnswer, attachments: [Attachment] = []) async {
+        callCaptions[a.message] = a.caption
+        callPick = nil
+        newTopic = false
+        answeredCall = true
+        await send(text: a.message, attachments: attachments, ask: a.pick)
+    }
+
     private let pairing: Pairing?
     private let demo: Bool
     private let api = APIClient()
@@ -846,7 +865,7 @@ final class ChatStore {
             status = ChatStatus(state: "idle", ts: Date().timeIntervalSince1970 * 1000, live: true, running: true)
             onMade?(id)
         }
-        demoTurn(m.text, audio: Self.demoAudio(m.attachments))
+        demoTurn(m.text, audio: Self.demoAudio(m.attachments), call: m.ask != nil)
         liveTick += 1
     }
 
@@ -860,11 +879,11 @@ final class ChatStore {
         return items.isEmpty ? nil : items
     }
 
-    private func demoTurn(_ text: String, audio: [MDItem]? = nil) {
+    private func demoTurn(_ text: String, audio: [MDItem]? = nil, call: Bool = false) {
         let now = Date().timeIntervalSince1970 * 1000
-        let answer = Block(type: "text", id: "demo-a-\(turns.count)", answer: true,
-                           md: [MD(t: "p", text: "This is the demo, so nothing went to a PC. Paired with your PC, "
-                                   + "Claude answers here as it does on the desktop.")])
+        let words = call ? "Got it, that answers my call. This is the demo, so nothing went to a PC."
+            : "This is the demo, so nothing went to a PC. Paired with your PC, Claude answers here as it does on the desktop."
+        let answer = Block(type: "text", id: "demo-a-\(turns.count)", answer: true, md: [MD(t: "p", text: words)])
         upsert([Turn(id: "demo-t-\(turns.count)", kind: "prompt", start: now, state: "done",
                      prompt: Prompt(text: text, audio: audio), open: false, blocks: [answer], rev: "demo")])
     }

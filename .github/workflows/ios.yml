@@ -202,8 +202,7 @@ jobs:
                             "w": "a14", "wt": "Memory limits", "src": "project", "pid": "home-server-5e6f",
                             "since": 0,
                             "o": [["Add disk swap", "I prepare one script; you run it with your password. No reboot."],
-                                  ["Leave it as is", "Rely on sleeping chats, memory limits and the warning."],
-                                  ["Do it later", "Ask again in a week, once the new limits have run."]],
+                                  ["Leave it as is", "Rely on sleeping chats, memory limits and the warning."]],
                             "r": 0, "x": true}}}
           JSON
           # the card waited 12 minutes, as in the mockups

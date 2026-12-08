@@ -22,10 +22,6 @@
       {
        "label": "Leave it as is",
        "detail": "Rely on sleeping chats, memory limits and the warning."
-      },
-      {
-       "label": "Do it later",
-       "detail": "Ask again in a week, once the new limits have run."
       }
      ],
      "recommended": 0,
@@ -128,10 +124,6 @@
       {
        "label": "Seed inventory",
        "detail": "From the Ideas note: what you have and what runs out."
-      },
-      {
-       "label": "Nothing for now",
-       "detail": "Leave the project quiet until you ask."
       }
      ],
      "recommended": 0,
