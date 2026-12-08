@@ -99,10 +99,16 @@ struct CallInReply: View {
         }
     }
 
+    /// where answer `i` leads: the reply's own line, else the list's
+    static func detail(_ i: Int, _ item: Outside, _ need: NeedItem?) -> String {
+        if let d = item.details, d.indices.contains(i) { return d[i] }
+        guard let n = need, n.options.indices.contains(i) else { return "" }
+        return n.options[i].detail ?? ""
+    }
+
     private func row(_ i: Int, _ label: String, boxed: Bool, need: NeedItem?) -> some View {
         let picked = boxed && store?.callPick == i
-        let detail = (item.details ?? []).indices.contains(i) ? item.details![i]
-            : need.flatMap { n in n.options.indices.contains(i) ? n.options[i].detail : nil } ?? ""
+        let detail = Self.detail(i, item, need)
         let rec = i == 0
         return Button {
             if boxed, let store {
