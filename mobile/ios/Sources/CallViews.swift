@@ -359,7 +359,7 @@ struct CallsListView: View {
                 if !deck.waiting.isEmpty {
                     Section {
                         ForEach(deck.waiting) { item in
-                            CallRow(item: item, now: model.pcNow, memory: $memory) { open(item) }
+                            CallListRow(item: item, now: model.pcNow, memory: $memory) { open(item) }
                                 .listRowBackground(NeedsLook.list)
                                 .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
                                 .swipeActions(edge: .leading) {
@@ -447,7 +447,7 @@ struct CallsListView: View {
 
 /// One row of the calls list: DECIDE · Home server · 12m, the question, its answers as chips (one tap answers), Open
 /// reply.
-private struct CallRow: View {
+private struct CallListRow: View {
     let item: NeedItem
     let now: Double
     @Binding var memory: Bool
