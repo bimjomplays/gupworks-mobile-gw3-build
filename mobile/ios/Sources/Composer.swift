@@ -539,6 +539,7 @@ struct Composer: View {
             answered(call)
             await store.send(call: a, attachments: files)
         } else {
+            store.newTopic = false  // one message on a new topic, then the box answers the call again (as on the desktop)
             await store.send(text: words, attachments: files)
         }
     }

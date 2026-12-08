@@ -2288,7 +2288,6 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(find(app, "PERMISSION").exists)
         XCTAssertTrue(find(app, "DECIDE").exists)
         XCTAssertTrue(find(app, "DONE \u{00B7} NEXT").exists)
-        XCTAssertTrue(find(app, "Parked \u{00B7} 1").exists)
         // blocking first: Lumen's call (it waits) and the chat's permission above the older question
         let lumen = el(app, "callsRow-ask:lumen-studio:q7"), home = el(app, "callsRow-ask:home-server-5e6f:q3")
         XCTAssertLessThan(lumen.frame.minY, home.frame.minY)
@@ -2297,9 +2296,10 @@ final class ScreenTests: XCTestCase {
         // one tap answers from the list
         el(app, "callsAnswer-ask:home-server-5e6f:q3-0").tap()
         XCTAssertTrue(find(app, "Your calls \u{00B7} 4").waitForExistence(timeout: 5))
-        // Bring back: the parked project's call joins the others
+        // Bring back: the parked project's call joins the others (the list draws only the rows on screen)
         let back = el(app, "callsBringBack-trip-planner-2c4e")
-        for _ in 0..<4 where !back.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !(back.exists && back.isHittable) { app.swipeUp() }
+        XCTAssertTrue(find(app, "Parked \u{00B7} 1").exists)
         back.tap()
         XCTAssertTrue(find(app, "Your calls \u{00B7} 5").waitForExistence(timeout: 5))
         // Open reply: that chat with its call in view
