@@ -218,6 +218,8 @@ final class ProjectLogicTests: XCTestCase {
         XCTAssertNil(OverviewSections.planLine(.init()))
         XCTAssertEqual(OverviewSections.planLine(.init(week: 12, provider: "openai")), "ChatGPT weekly 12%")
         XCTAssertNil(OverviewSections.planLine(.init(provider: "openai")))
+        XCTAssertEqual(OverviewSections.planLine(.init(fiveHour: 7, week: 12, provider: "gemini")), "Gemini 5-hour 7% · weekly 12%")
+        XCTAssertNil(OverviewSections.planLine(.init(provider: "gemini")))
         XCTAssertEqual(OverviewSections.usage(v).heavy.map(\.title), ["Contrast pass"])
         XCTAssertEqual(v.nextSchedule?.title, "Lighthouse report")
     }

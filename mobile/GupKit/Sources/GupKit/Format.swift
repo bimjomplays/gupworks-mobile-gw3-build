@@ -36,7 +36,16 @@ extension Format {
         return String(Int(n))
     }
 
-    /// A meter's name: "Context", "5-hour", "Week"; a GPT chat's limits say they are ChatGPT's.
+    /// Whose plan a meter's limits are: "ChatGPT" (plan "openai"), "Gemini" (plan "gemini"); nil for Claude's.
+    static func planName(_ plan: String?) -> String? {
+        switch plan {
+        case "openai": return "ChatGPT"
+        case "gemini": return "Gemini"
+        default: return nil
+        }
+    }
+
+    /// A meter's name: "Context", "5-hour", "Week"; a GPT or Gemini chat's limits say whose plan they are.
     static func meterName(_ m: Meter) -> String {
         let name: String
         switch m.label {
@@ -45,14 +54,18 @@ extension Format {
         case "wk": name = "Week"
         default: name = m.label
         }
-        return m.plan == "openai" ? "ChatGPT \(name.prefix(1).lowercased() + name.dropFirst())" : name
+        guard let plan = planName(m.plan) else { return name }
+        return "\(plan) \(name.prefix(1).lowercased() + name.dropFirst())"
     }
 
     /// A chat's rings: its own meters; the account's Claude limits (from home) fill a new or Claude chat's
-    /// gaps, never a GPT chat's (its plan is ChatGPT's, and one ChatGPT doesn't report stays empty).
+    /// gaps, never a GPT or Gemini chat's (its plan is its own, and a limit it doesn't report stays empty).
     static func chatMeters(_ chat: ChatHeader?, home: [Meter]) -> [Meter] {
         var u = chat?.usage ?? []
-        if chat?.modelId?.hasPrefix("gpt-") == true || u.contains(where: { $0.plan == "openai" }) { return u }
+        let model = chat?.modelId ?? ""
+        if model.hasPrefix("gpt-") || model.hasPrefix("gemini-") || u.contains(where: { planName($0.plan) != nil }) {
+            return u
+        }
         for m in home where !u.contains(where: { $0.label == m.label }) { u.append(m) }
         return u
     }

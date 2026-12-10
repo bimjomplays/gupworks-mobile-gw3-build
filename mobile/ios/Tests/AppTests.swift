@@ -97,6 +97,15 @@ final class ViewLogicTests: XCTestCase {
         XCTAssertEqual(gpt.map(\.name), ["Context", "ChatGPT 5-hour limit", "ChatGPT weekly limit"])
         XCTAssertEqual(gpt[1].detail, "Not reported by ChatGPT")
         XCTAssertEqual(gpt[2].percent, 3)
+
+        // a Gemini chat: its limits are the Gemini plan's, the same way
+        let gemini = UsageCard.rows([Meter(label: "ctx", percent: 4, plan: "gemini"),
+                                     Meter(label: "5h", percent: 12, resets: iso.string(from: now.addingTimeInterval(2 * 3600)),
+                                           plan: "gemini")], now: now, calendar: cal)
+        XCTAssertEqual(gemini.map(\.name), ["Context", "Gemini 5-hour limit", "Gemini weekly limit"])
+        XCTAssertEqual(gemini[1].detail, "resets in 2h 0m")
+        XCTAssertEqual(gemini[2].detail, "Not reported by Gemini")
+        XCTAssertNil(gemini[2].percent)
         XCTAssertEqual(rows.map(\.name), ["Context", "5-hour limit", "Weekly limit"])
     }
 }

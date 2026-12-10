@@ -700,6 +700,36 @@ final class AnswerTests: XCTestCase {
         XCTAssertEqual(Format.chatMeters(gpt, home: home).map(\.label), ["ctx", "wk"])
         XCTAssertEqual(Format.chatMeters(gpt, home: home).last?.percent, 3)
     }
+
+    func testGeminiMetersAreGeminisOwn() throws {
+        XCTAssertEqual(Format.planName("openai"), "ChatGPT")
+        XCTAssertEqual(Format.planName("gemini"), "Gemini")
+        XCTAssertNil(Format.planName(nil))
+        XCTAssertEqual(Format.meterName(Meter(label: "ctx", percent: 1, plan: "gemini")), "Context")
+        XCTAssertEqual(Format.meterName(Meter(label: "wk", percent: 1, plan: "gemini")), "Gemini week")
+        XCTAssertEqual(Format.meterName(Meter(label: "5h", percent: 1, plan: "gemini")), "Gemini 5-hour")
+        let now = Date(timeIntervalSince1970: 1_792_000_000)
+        let m = try JSONDecoder().decode(Meter.self, from: Data(
+            #"{"label":"5h","percent":12,"plan":"gemini","resets":"2026-10-14T21:00:00Z"}"#.utf8))
+        XCTAssertEqual(m.plan, "gemini")
+        XCTAssertEqual(Format.meterLine(m, now: now), "12% · resets in 3h 13m")
+
+        // a Gemini chat's rings are its own: the account's Claude limits never fill its gaps
+        let home = [Meter(label: "5h", percent: 18), Meter(label: "wk", percent: 41)]
+        func header(_ modelId: String, _ usage: String) throws -> ChatHeader {
+            try JSONDecoder().decode(ChatHeader.self, from: Data(#"""
+                {"id":"g","title":"G","role":"chat","model":"Gemini","modelId":"\#(modelId)","effort":"high",
+                 "bypass":false,"usage":\#(usage),"running":true,"state":"idle"}
+                """#.utf8))
+        }
+        let byModel = try header("gemini-3-pro", "[]")
+        XCTAssertEqual(Format.chatMeters(byModel, home: home), [])
+        let byPlan = try header("other", #"[{"label":"ctx","percent":4,"plan":"gemini"},{"label":"wk","percent":9,"plan":"gemini"}]"#)
+        XCTAssertEqual(Format.chatMeters(byPlan, home: home).map(\.label), ["ctx", "wk"])
+        XCTAssertEqual(Format.chatMeters(byPlan, home: home).last?.percent, 9)
+        let claude = try header("claude-opus-5-5", #"[{"label":"ctx","percent":4}]"#)
+        XCTAssertEqual(Format.chatMeters(claude, home: home).map(\.label), ["ctx", "5h", "wk"])
+    }
 }
 
 @MainActor

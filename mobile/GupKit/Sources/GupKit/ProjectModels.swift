@@ -446,7 +446,7 @@ struct ProjectUsage: Codable, Equatable {
     struct Plan: Codable, Equatable {
         var fiveHour: Double?
         var week: Double?
-        var provider: String?   // "openai": the main chat runs on a GPT model, these are ChatGPT's limits
+        var provider: String?   // "openai" / "gemini": the main chat runs on GPT / Gemini, these are that plan's limits
     }
 }
 
