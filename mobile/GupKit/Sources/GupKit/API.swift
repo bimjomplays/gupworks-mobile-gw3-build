@@ -244,6 +244,7 @@ struct ModelInfo: Codable, Equatable, Identifiable {
     var provider: String
     var note: String?
     var efforts: [String]
+    var unavailable: String? = nil  // why it can't be picked now: its sign-in is switched off on the PC (a361)
 }
 
 struct ModelsReply: Codable, Equatable {

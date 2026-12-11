@@ -208,6 +208,7 @@ private struct ModelPicker: View {
                             }
                             .contentShape(Rectangle())
                         }
+                        .disabled(m.unavailable != nil)
                         .accessibilityIdentifier("model-\(m.id)")
                     }
                 }

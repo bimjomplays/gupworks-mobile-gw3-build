@@ -103,7 +103,7 @@ struct ModelEffortSheet: View {
                     Task { await store.pick(model: m, effort: store.currentEffort) }
                 } label: {
                     HStack(spacing: 8) {
-                        Text(m.label).font(.system(size: 16.5)).foregroundStyle(Composer.ink).lineLimit(1)
+                        Text(m.label).font(.system(size: 16.5)).foregroundStyle(m.unavailable == nil ? Composer.ink : Self.grey).lineLimit(1)
                         if let n = Self.blurb(m) {
                             Text(n).font(.system(size: 14)).foregroundStyle(Self.grey).lineLimit(1)
                         }
@@ -117,6 +117,7 @@ struct ModelEffortSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(m.unavailable != nil)
                 .accessibilityAddTraits(m.id == current ? .isSelected : [])
                 .accessibilityIdentifier("model-\(m.id)")
             }
@@ -153,6 +154,7 @@ struct ModelEffortSheet: View {
 
     /// what each model is for, in a few words (the PC's note for local models; "subscription" says nothing here)
     static func blurb(_ m: ModelInfo) -> String? {
+        if let off = m.unavailable, !off.isEmpty { return off } // switched off on the PC (a361)
         let id = m.id.lowercased()
         if id.contains("opus") { return "everyday, strong" }
         if id.contains("sonnet") { return "faster, lighter" }
@@ -264,9 +266,10 @@ struct UsageCard: View {
     }
 
     /// Context ("68K of 200K tokens"), the 5-hour limit ("resets in 3h 12m") and the week ("resets Thu 09:00").
-    /// A GPT chat's limits are the ChatGPT plan's ("ChatGPT weekly limit"); one it doesn't report says so.
+    /// A GPT or Gemini chat's limits are that plan's ("ChatGPT weekly limit", "Gemini weekly limit"); one it
+    /// doesn't report says so.
     static func rows(_ usage: [Meter], now: Date, calendar: Calendar = .current) -> [Row] {
-        let openai = usage.contains { $0.plan == "openai" }
+        let plan = usage.lazy.compactMap { Format.planName($0.plan) }.first
         func meter(_ l: String) -> Meter? { usage.first { $0.label == l } }
         let ctx = meter("ctx")
         var ctxLine = "A new chat starts empty"
@@ -279,7 +282,7 @@ struct UsageCard: View {
         }
         func resets(_ m: Meter?, weekday: Bool) -> String {
             guard let r = m?.resets, let at = Format.isoDate(r) else {
-                return m != nil ? "" : openai ? "Not reported by ChatGPT" : "Not known yet"
+                return m != nil ? "" : plan.map { "Not reported by \($0)" } ?? "Not known yet"
             }
             guard at > now else { return "Reset" }
             if !weekday { return "resets in \(Format.span(at.timeIntervalSince(now)))" }
@@ -292,9 +295,9 @@ struct UsageCard: View {
         }
         let five = meter("5h"), week = meter("wk")
         return [Row(label: "ctx", name: "Context", percent: ctx?.percent ?? (ctx == nil ? 0 : nil), detail: ctxLine),
-                Row(label: "5h", name: openai ? "ChatGPT 5-hour limit" : "5-hour limit", percent: five?.percent,
+                Row(label: "5h", name: plan.map { "\($0) 5-hour limit" } ?? "5-hour limit", percent: five?.percent,
                     detail: resets(five, weekday: false)),
-                Row(label: "wk", name: openai ? "ChatGPT weekly limit" : "Weekly limit", percent: week?.percent,
+                Row(label: "wk", name: plan.map { "\($0) weekly limit" } ?? "Weekly limit", percent: week?.percent,
                     detail: resets(week, weekday: true))]
     }
 }
